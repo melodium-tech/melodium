@@ -745,6 +745,11 @@ fn dist(args: Dist) {
 
     let loader = melodium_loader::Loader::new(core_config());
 
+    // Whether a distribution was actually launched: a `--wait` timeout with nobody
+    // connecting, or a launch refused after a valid ask, is not a run, and must not
+    // look like a successful one to whoever supervises the process.
+    let distribution_launched;
+
     let mut monitoring = futures::stream::FuturesUnordered::new();
 
     let (logs_stdout_sender, logs_stdout_receiver) = unbounded();
@@ -802,25 +807,26 @@ fn dist(args: Dist) {
     if args.localhost {
         match (args.disable_tls, args.certificate, args.key) {
             (false, None, None) => {
-                smol::block_on(melodium_distribution::launch_listen_localcert(
-                    SocketAddr::new(
-                        args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
-                        args.port,
-                    ),
-                    &Version::parse(melodium::VERSION).unwrap(),
-                    recv_key,
-                    send_key,
-                    loader,
-                    crate::secret_sources(),
-                    args.wait.map(|secs| Duration::from_secs(secs)),
-                    args.duration.map(|secs| Duration::from_secs(secs)),
-                    logs_senders,
-                    debug_senders,
-                    args.debug_level.map(Into::into),
-                    program_dump_sender,
-                    signal_launched,
-                    signal_ended,
-                ));
+                distribution_launched =
+                    smol::block_on(melodium_distribution::launch_listen_localcert(
+                        SocketAddr::new(
+                            args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
+                            args.port,
+                        ),
+                        &Version::parse(melodium::VERSION).unwrap(),
+                        recv_key,
+                        send_key,
+                        loader,
+                        crate::secret_sources(),
+                        args.wait.map(|secs| Duration::from_secs(secs)),
+                        args.duration.map(|secs| Duration::from_secs(secs)),
+                        logs_senders,
+                        debug_senders,
+                        args.debug_level.map(Into::into),
+                        program_dump_sender,
+                        signal_launched,
+                        signal_ended,
+                    ));
             }
             (false, Some(certificate), Some(key)) => {
                 let cert_content = match std::fs::read(&certificate) {
@@ -837,7 +843,7 @@ fn dist(args: Dist) {
                         return;
                     }
                 };
-                smol::block_on(melodium_distribution::launch_listen(
+                distribution_launched = smol::block_on(melodium_distribution::launch_listen(
                     SocketAddr::new(
                         args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
                         args.port,
@@ -867,25 +873,26 @@ fn dist(args: Dist) {
                 return;
             }
             (true, None, None) => {
-                smol::block_on(melodium_distribution::launch_listen_unsecure(
-                    SocketAddr::new(
-                        args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
-                        args.port,
-                    ),
-                    &Version::parse(melodium::VERSION).unwrap(),
-                    recv_key,
-                    send_key,
-                    loader,
-                    crate::secret_sources(),
-                    args.wait.map(|secs| Duration::from_secs(secs)),
-                    args.duration.map(|secs| Duration::from_secs(secs)),
-                    logs_senders,
-                    debug_senders,
-                    args.debug_level.map(Into::into),
-                    program_dump_sender,
-                    signal_launched,
-                    signal_ended,
-                ));
+                distribution_launched =
+                    smol::block_on(melodium_distribution::launch_listen_unsecure(
+                        SocketAddr::new(
+                            args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
+                            args.port,
+                        ),
+                        &Version::parse(melodium::VERSION).unwrap(),
+                        recv_key,
+                        send_key,
+                        loader,
+                        crate::secret_sources(),
+                        args.wait.map(|secs| Duration::from_secs(secs)),
+                        args.duration.map(|secs| Duration::from_secs(secs)),
+                        logs_senders,
+                        debug_senders,
+                        args.debug_level.map(Into::into),
+                        program_dump_sender,
+                        signal_launched,
+                        signal_ended,
+                    ));
             }
             (true, Some(_), Some(_)) | (true, None, Some(_)) | (true, Some(_), None) => {
                 eprintln!(
@@ -912,7 +919,7 @@ fn dist(args: Dist) {
                         return;
                     }
                 };
-                smol::block_on(melodium_distribution::launch_listen(
+                distribution_launched = smol::block_on(melodium_distribution::launch_listen(
                     SocketAddr::new(ip, args.port),
                     &cert_content,
                     &key_content,
@@ -939,22 +946,23 @@ fn dist(args: Dist) {
                 return;
             }
             (true, Some(ip), None, None) => {
-                smol::block_on(melodium_distribution::launch_listen_unsecure(
-                    SocketAddr::new(ip, args.port),
-                    &Version::parse(melodium::VERSION).unwrap(),
-                    recv_key,
-                    send_key,
-                    loader,
-                    crate::secret_sources(),
-                    args.wait.map(|secs| Duration::from_secs(secs)),
-                    args.duration.map(|secs| Duration::from_secs(secs)),
-                    logs_senders,
-                    debug_senders,
-                    args.debug_level.map(Into::into),
-                    program_dump_sender,
-                    signal_launched,
-                    signal_ended,
-                ));
+                distribution_launched =
+                    smol::block_on(melodium_distribution::launch_listen_unsecure(
+                        SocketAddr::new(ip, args.port),
+                        &Version::parse(melodium::VERSION).unwrap(),
+                        recv_key,
+                        send_key,
+                        loader,
+                        crate::secret_sources(),
+                        args.wait.map(|secs| Duration::from_secs(secs)),
+                        args.duration.map(|secs| Duration::from_secs(secs)),
+                        logs_senders,
+                        debug_senders,
+                        args.debug_level.map(Into::into),
+                        program_dump_sender,
+                        signal_launched,
+                        signal_ended,
+                    ));
             }
             (true, _, Some(_), Some(_)) | (true, _, Some(_), None) | (true, _, None, Some(_)) => {
                 eprintln!(
@@ -1012,6 +1020,14 @@ fn dist(args: Dist) {
 
     if let Some(interruption) = interruption {
         exit(interruption.exit_code());
+    }
+
+    if !distribution_launched {
+        eprintln!(
+            "{}: no distribution was launched, waiting timed out or the launch was refused",
+            "error".bold().red()
+        );
+        exit(1);
     }
 }
 

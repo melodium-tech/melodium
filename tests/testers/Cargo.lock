@@ -72,6 +72,13 @@ name = "distribution_engine_stop_without_start"
 version = "0.1.0"
 
 [[package]]
+name = "distribution_refusals"
+version = "0.1.0"
+dependencies = [
+ "tester",
+]
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
