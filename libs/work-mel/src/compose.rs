@@ -180,6 +180,29 @@ fn hostname(name: &str) -> String {
         .to_string()
 }
 
+/// Path on the host of the socket `podman info` reports, the one compose binds into the runner.
+///
+/// A local client reports the path itself. A client talking to a service (`podman-remote`,
+/// `CONTAINER_HOST`, an engine in a container with the socket mounted) reports the address the
+/// service listens on, such as `unix:///run/user/1000/podman/podman.sock`: its path is on the
+/// host of the service, where compose binds from. A service reached otherwise, such as through
+/// `tcp://` or `ssh://`, has no socket compose can bind.
+#[cfg(any(feature = "real", test))]
+fn socket_path(executor: &Executor, reported: &str) -> Result<String, Vec<String>> {
+    let reported = reported.trim();
+    if reported.is_empty() {
+        Err(vec![format!("{executor} did not report its socket")])
+    } else if let Some(path) = reported.strip_prefix("unix://") {
+        Ok(path.to_string())
+    } else if reported.contains("://") {
+        Err(vec![format!(
+            "{executor} is reached at '{reported}': compose needs it on a local socket, to give that socket to the runner"
+        )])
+    } else {
+        Ok(reported.to_string())
+    }
+}
+
 #[cfg(feature = "real")]
 pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String>> {
     use crate::reporting::REPORTS_ENABLED;
@@ -192,25 +215,38 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
         .map(|val| val == "true")
         .unwrap_or(false);
 
-    let executor = if let Some(Ok(_output)) = within(
-        detection_timeout(),
-        Command::new("podman").args(&["version"]).output(),
-    )
-    .await
-    {
-        Executor::Podman
-    } else if let Some(Ok(_output)) = within(
-        detection_timeout(),
-        Command::new("docker").args(&["version"]).output(),
-    )
-    .await
-    {
-        Executor::Docker
-    } else {
-        return Err(vec!["No executor available".to_string()]);
-    };
+    // An executor is usable when its client reaches a service: `version` exits with an error
+    // otherwise, as a `podman` client with no service to talk to does.
+    let mut executor = None;
+    let mut unavailable = vec!["No executor available".to_string()];
+    for candidate in [Executor::Podman, Executor::Docker] {
+        match within(
+            detection_timeout(),
+            Command::new(candidate.to_string())
+                .args(&["version"])
+                .output(),
+        )
+        .await
+        {
+            Some(Ok(output)) if output.status.success() => {
+                executor = Some(candidate);
+                break;
+            }
+            Some(Ok(output)) => unavailable.push(format!(
+                "`{candidate} version` failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+            Some(Err(err)) => unavailable.push(format!("{candidate} cannot be run: {err}")),
+            None => unavailable.push(format!(
+                "`{candidate} version` gave no answer within {} seconds",
+                detection_timeout().as_secs()
+            )),
+        }
+    }
+    let executor = executor.ok_or(unavailable)?;
 
-    let socket = if let Some(Ok(output)) = within(
+    // Docker has no `.Host` in its information: the query fails, and the socket is the default one.
+    let socket = match within(
         detection_timeout(),
         Command::new(executor.to_string())
             .args(&["info", "--format", "{{ .Host.RemoteSocket.Path }}"])
@@ -218,17 +254,22 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
     )
     .await
     {
-        if output.status.success() {
-            Some(
-                String::from_utf8(output.stdout)
-                    .map(|out| out.trim().to_string())
-                    .map_err(|err| vec![err.to_string()])?,
-            )
-        } else {
-            None
+        Some(Ok(output)) if output.status.success() => Some(socket_path(
+            &executor,
+            &String::from_utf8(output.stdout).map_err(|err| vec![err.to_string()])?,
+        )?),
+        Some(Ok(_)) => None,
+        Some(Err(err)) => {
+            return Err(vec![format!(
+                "{executor} cannot be asked for its socket: {err}"
+            )])
         }
-    } else {
-        return Err(vec!["No socket available with".to_string()]);
+        None => {
+            return Err(vec![format!(
+                "{executor} did not report its socket within {} seconds",
+                detection_timeout().as_secs()
+            )])
+        }
     };
 
     if enable_debug {
@@ -381,7 +422,8 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
     if let Some(socket) = socket {
         mounts.insert(
             Mount::Bind(Bind {
-                source: HostPath::new(socket).map_err(|err| vec![err.to_string()])?,
+                source: HostPath::new(socket.as_str())
+                    .map_err(|err| vec![format!("Socket '{socket}' cannot be mounted: {err}")])?,
                 common: Common {
                     target: AbsolutePath::new(match executor {
                         Executor::Podman => "/run/podman/podman.sock",
@@ -1009,5 +1051,41 @@ mod hostname_tests {
         );
         assert_eq!(hostname("_step_"), "step");
         assert!(Hostname::new(hostname("test x86_64")).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod socket_tests {
+    use super::*;
+
+    #[test]
+    fn local_path_is_kept() {
+        assert_eq!(
+            socket_path(&Executor::Podman, "/run/user/1000/podman/podman.sock\n"),
+            Ok("/run/user/1000/podman/podman.sock".to_string())
+        );
+    }
+
+    #[test]
+    fn unix_address_gives_its_path() {
+        let path = socket_path(&Executor::Podman, "unix:///tmp/podman.sock\n").unwrap();
+        assert_eq!(path, "/tmp/podman.sock");
+        assert!(HostPath::new(path.as_str()).is_ok());
+    }
+
+    #[test]
+    fn other_addresses_are_refused() {
+        for reported in [
+            "tcp://127.0.0.1:8888",
+            "ssh://core@localhost:2222/run/user/1000/podman/podman.sock",
+        ] {
+            let errors = socket_path(&Executor::Podman, reported).unwrap_err();
+            assert!(errors[0].contains(reported), "{errors:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_reported_is_refused() {
+        assert!(socket_path(&Executor::Podman, " \n").is_err());
     }
 }

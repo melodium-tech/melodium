@@ -176,7 +176,11 @@ impl Documentation {
                         contexts.push_str("## Contexts\n\n");
                     }
 
-                    contexts.push_str(&format!("⥱ [{name}]({name}.md)  \n", name = c.name()));
+                    contexts.push_str(&format!(
+                        "⥱ [{name}]({stem}.md)  \n",
+                        name = c.name(),
+                        stem = Self::entry_file_stem(c.name())
+                    ));
                 }
                 Entry::Function(f) => {
                     if functions.is_empty() {
@@ -184,8 +188,9 @@ impl Documentation {
                     }
 
                     functions.push_str(&format!(
-                        "𝑓 [{name}]({name}.md)  \n",
-                        name = f.identifier().name()
+                        "𝑓 [{name}]({stem}.md)  \n",
+                        name = f.identifier().name(),
+                        stem = Self::entry_file_stem(f.identifier().name())
                     ));
                 }
                 Entry::Model(m) => {
@@ -194,8 +199,9 @@ impl Documentation {
                     }
 
                     models.push_str(&format!(
-                        "⬢[ {name}]({name}.md)  \n",
-                        name = m.identifier().name()
+                        "⬢[ {name}]({stem}.md)  \n",
+                        name = m.identifier().name(),
+                        stem = Self::entry_file_stem(m.identifier().name())
                     ));
                 }
                 Entry::Data(d) => {
@@ -204,8 +210,9 @@ impl Documentation {
                     }
 
                     datas.push_str(&format!(
-                        "◼[ {name}]({name}.md)  \n",
-                        name = d.identifier().name()
+                        "◼[ {name}]({stem}.md)  \n",
+                        name = d.identifier().name(),
+                        stem = Self::entry_file_stem(d.identifier().name())
                     ));
                 }
                 Entry::Treatment(t) => {
@@ -214,8 +221,9 @@ impl Documentation {
                     }
 
                     treatments.push_str(&format!(
-                        "⤇[ {name}]({name}.md)  \n",
-                        name = t.identifier().name()
+                        "⤇[ {name}]({stem}.md)  \n",
+                        name = t.identifier().name(),
+                        stem = Self::entry_file_stem(t.identifier().name())
                     ));
                 }
             }
@@ -253,7 +261,7 @@ impl Documentation {
         let file = format!(
             "src/{path}/{name}.md",
             path = entry.identifier().path().join("/"),
-            name = entry.identifier().name()
+            name = Self::entry_file_stem(entry.identifier().name())
         );
 
         self.write(&file, content.as_bytes())?;
@@ -683,12 +691,27 @@ impl Documentation {
         let mut path = String::new();
         (0..current_id.path().len()).for_each(|_| path.push_str("../"));
         path.push_str(&to_id.path().join("/"));
-        path.push_str(&format!("/{}.md", to_id.name()));
+        path.push_str(&format!("/{}.md", Self::entry_file_stem(to_id.name())));
         path
     }
 
     fn id_filepath(id: &Identifier) -> String {
-        format!("{}/{}.md", id.path().join("/"), id.name())
+        format!(
+            "{}/{}.md",
+            id.path().join("/"),
+            Self::entry_file_stem(id.name())
+        )
+    }
+
+    /// File stem used for an entry page.
+    ///
+    /// Names reserved by the book layout (`index` for area pages, `README` for the root page)
+    /// would collide with those pages, so entries bearing them get a suffix.
+    fn entry_file_stem(name: &str) -> String {
+        match name {
+            "index" | "README" => format!("{name}_entry"),
+            _ => name.to_string(),
+        }
     }
 
     fn parameter(&self, parameter: &Parameter, current_id: &Identifier) -> String {
