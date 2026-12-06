@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- `melodium dist` keeps accepting connections until one sends a valid, accepted ask of distribution, or `--wait` runs out; refused attempts (wrong key, group or versions, failed or stalled TLS handshake, anything else sent) are logged with their address and reason and closed, and each pending connection has a short timeout for its handshake and first message, so a port scanner or a health check neither ends the worker nor delays the engine meant to connect. A `--wait` timeout with nobody connecting now exits with a non-zero code, as the launch failure it is (#171).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding the `api-run:token` secret source, giving the token of the api.melodium.tech run to the secret headers of requests to its endpoints, masked from the start; `api-run` is reserved as `api` is. The `distribution` feature brings `compression`, `crypto`, and the `http` and `json` packages, which `work` uses (#154).

@@ -6,12 +6,14 @@ use crate::{messages, messages::*, VERSION};
 /// Time given to running tracks to finish once the process is interrupted.
 const INTERRUPTION_GRACE: Duration = Duration::from_secs(10);
 use async_channel::{bounded, Sender};
-use async_lock::{Barrier, RwLock as AsyncRwLock};
-use core::sync::atomic::AtomicBool;
+use async_lock::{Barrier, Mutex as AsyncMutex, RwLock as AsyncRwLock};
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
+use futures::future::Either;
 use futures::io::{AsyncRead as Read, AsyncWrite as Write};
 use futures::stream::{unfold, FuturesUnordered};
 use futures::{pin_mut, select, FutureExt, StreamExt};
+use futures_rustls::server::TlsStream;
 use futures_rustls::TlsAcceptor;
 use melodium_common::executive::{Level, Log, SecretSource};
 use melodium_common::{
@@ -30,6 +32,7 @@ use smol::net::{SocketAddr, TcpListener};
 use std::{
     collections::HashMap,
     future::Future,
+    pin::Pin,
     sync::{Arc, OnceLock},
 };
 use uuid::Uuid;
@@ -43,6 +46,48 @@ const DEFAULT_TEARDOWN_TIMEOUT_SECS: u64 = 60;
 const PROBE_RETRY_ATTEMPTS: u32 = 3;
 /// Delay between probe retry attempts.
 const PROBE_RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// Time a pending connection has to complete its TLS handshake and to send its
+/// ask of distribution, before it is closed and the listener goes on waiting.
+/// A client opening TCP without speaking - a port scanner, a health check, a
+/// stalled peer - then never holds the listener until `--wait` runs out.
+/// Overridable through `MELODIUM_DIST_HANDSHAKE_TIMEOUT_SECS`, mainly so tests
+/// can exercise it without waiting.
+const DEFAULT_HANDSHAKE_TIMEOUT_SECS: u64 = 10;
+
+/// Timeout given to each pending connection for its handshake and first message.
+fn handshake_timeout() -> Duration {
+    static HANDSHAKE_TIMEOUT: OnceLock<Duration> = OnceLock::new();
+    *HANDSHAKE_TIMEOUT.get_or_init(|| {
+        std::env::var("MELODIUM_DIST_HANDSHAKE_TIMEOUT_SECS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .map(Duration::from_secs)
+            .unwrap_or(Duration::from_secs(DEFAULT_HANDSHAKE_TIMEOUT_SECS))
+    })
+}
+
+/// Callback told, once the distribution launched, whether the launch succeeded.
+type LaunchedCallback =
+    Box<dyn FnOnce(Result<(), String>) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>>>;
+
+/// Callback told once the launched distribution is genuinely over.
+type EndedCallback = Box<dyn FnOnce() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>>>;
+
+/// Everything the connection claiming the distribution needs to launch it.
+///
+/// Given to the listener as a whole, it is taken by the first connection whose
+/// ask of distribution is valid and accepted; the other ones never touch it.
+struct Launch {
+    loader: Loader,
+    secret_sources: Vec<(String, Arc<dyn SecretSource>)>,
+    max_duration: Option<Duration>,
+    debug_senders: Vec<Sender<Event>>,
+    debug_level: Option<DebugLevel>,
+    program_dump_sender: Option<Sender<ProgramDump>>,
+    launched: Option<LaunchedCallback>,
+    ended: Option<EndedCallback>,
+}
 
 /// Gives the output of `future`, or an error if it takes longer than `duration`.
 async fn timeout<T>(duration: Duration, future: impl Future<Output = T>) -> Result<T, ()> {
@@ -144,53 +189,22 @@ pub async fn launch_listen(
     debug_senders: Vec<Sender<Event>>,
     debug_level: Option<DebugLevel>,
     program_dump_sender: Option<Sender<ProgramDump>>,
-    launched: Option<
-        Box<
-            dyn FnOnce(
-                Result<(), String>,
-            )
-                -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
-        >,
-    >,
-    ended: Option<
-        Box<dyn FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
-    >,
+    launched: Option<LaunchedCallback>,
+    ended: Option<EndedCallback>,
 ) -> bool {
     let acceptor = acceptor(certificate_chain, key).unwrap();
     let listener = TcpListener::bind(bind).await.unwrap();
 
-    let accept_stream = async {
-        loop {
-            if let Ok((stream, _addr)) = listener.accept().await {
-                if let Ok(stream) = acceptor.accept(stream).await {
-                    return stream;
-                }
-            }
-        }
-    };
-
-    let stream = if let Some(wait_for) = wait_for {
-        match timeout(wait_for, accept_stream).await {
-            Ok(stream) => stream,
-            Err(_) => {
-                if let Some(launched) = launched {
-                    launched(Err("Distribution timeout".to_string())).await;
-                }
-                return false;
-            }
-        }
-    } else {
-        accept_stream.await
-    };
-
-    launch_listen_stream(
-        stream,
+    listen_loop(
+        listener,
+        Some(acceptor),
         true,
-        version,
+        version.clone(),
         expect_key,
         emit_key,
         loader,
         secret_sources,
+        wait_for,
         max_duration,
         logs_senders,
         debug_senders,
@@ -200,6 +214,373 @@ pub async fn launch_listen(
         ended,
     )
     .await
+}
+
+/// Accepts connections until one completes its TLS handshake and sends a valid, accepted
+/// ask of distribution, claiming the single distribution slot, or `wait_for` runs out.
+///
+/// Every other connection - failing its handshake, sending anything else, or being
+/// refused - is closed, logged with its address and the reason, and the listener goes on
+/// waiting; such refusals are not launch failures, so `launched` is told nothing of them,
+/// only the `--wait` timeout is. Handshakes and first messages run concurrently, each
+/// pending connection under a short timeout, so a slow or silent client never holds the
+/// listener.
+async fn listen_loop(
+    listener: TcpListener,
+    acceptor: Option<TlsAcceptor>,
+    encrypted: bool,
+    version: Version,
+    expect_key: Uuid,
+    emit_key: Uuid,
+    loader: Loader,
+    secret_sources: Vec<(String, Arc<dyn SecretSource>)>,
+    wait_for: Option<Duration>,
+    max_duration: Option<Duration>,
+    logs_senders: Vec<Sender<Log>>,
+    debug_senders: Vec<Sender<Event>>,
+    debug_level: Option<DebugLevel>,
+    program_dump_sender: Option<Sender<ProgramDump>>,
+    launched: Option<LaunchedCallback>,
+    ended: Option<EndedCallback>,
+) -> bool {
+    let deadline = wait_for.map(|wait_for| std::time::Instant::now() + wait_for);
+    let claimed = Arc::new(AtomicBool::new(false));
+    let launch = AsyncMutex::new(Some(Launch {
+        loader,
+        secret_sources,
+        max_duration,
+        debug_senders,
+        debug_level,
+        program_dump_sender,
+        launched,
+        ended,
+    }));
+
+    // Handshakes and first messages of the pending connections, polled concurrently
+    // by this loop: one slow or silent client never holds the listener.
+    let mut greetings: FuturesUnordered<Pin<Box<dyn Future<Output = Greeted>>>> =
+        FuturesUnordered::new();
+
+    loop {
+        enum Event {
+            Accepted(std::io::Result<(smol::net::TcpStream, SocketAddr)>),
+            Deadline,
+            Greeted(Greeted),
+        }
+
+        let event = if greetings.is_empty() {
+            match accept_or_deadline(&listener, deadline).await {
+                Some(accepted) => Event::Accepted(accepted),
+                None => Event::Deadline,
+            }
+        } else {
+            smol::future::or(
+                async {
+                    match accept_or_deadline(&listener, deadline).await {
+                        Some(accepted) => Event::Accepted(accepted),
+                        None => Event::Deadline,
+                    }
+                },
+                async { Event::Greeted(greetings.next().await.expect("greetings not empty")) },
+            )
+            .await
+        };
+
+        match event {
+            Event::Accepted(Ok((stream, addr))) => {
+                let greeting = Greeting {
+                    acceptor: acceptor.clone(),
+                    version: version.clone(),
+                    expect_key,
+                    emit_key,
+                    logs_senders: logs_senders.clone(),
+                    claimed: Arc::clone(&claimed),
+                };
+                greetings.push(Box::pin(greeting.greet(stream, addr)));
+            }
+            Event::Accepted(Err(err)) => {
+                refused(
+                    &logs_senders,
+                    None,
+                    format!("Cannot accept connection: {err}"),
+                )
+                .await;
+            }
+            Event::Greeted(Greeted::Claimed(protocol)) => {
+                // A valid engine took the distribution: run it, however long it lasts.
+                // Still-pending greetings are dropped, their connections closed with them.
+                if let Some(launch) = launch.lock().await.take() {
+                    return launch_listen_stream(protocol, encrypted, launch, &logs_senders).await;
+                } else {
+                    return false;
+                }
+            }
+            Event::Greeted(Greeted::Refused) => {}
+            Event::Deadline => {
+                // Connections still being greeted keep their handshake timeout to
+                // complete their ask of distribution; one claiming the distribution
+                // has its run started and waited in full, none gives the timeout back.
+                let claimed_in_time = if greetings.is_empty() {
+                    None
+                } else {
+                    smol::future::or(
+                        async {
+                            while let Some(greeted) = greetings.next().await {
+                                if let Greeted::Claimed(protocol) = greeted {
+                                    return Some(protocol);
+                                }
+                            }
+                            None
+                        },
+                        async {
+                            smol::Timer::after(handshake_timeout()).await;
+                            None
+                        },
+                    )
+                    .await
+                };
+                if let Some(protocol) = claimed_in_time {
+                    if let Some(launch) = launch.lock().await.take() {
+                        return launch_listen_stream(protocol, encrypted, launch, &logs_senders)
+                            .await;
+                    } else {
+                        return false;
+                    }
+                }
+                if let Some(launch) = launch.lock().await.take() {
+                    if let Some(launched) = launch.launched {
+                        launched(Err("Distribution timeout".to_string())).await;
+                    }
+                }
+                return false;
+            }
+        }
+    }
+}
+
+/// Gives the next accepted connection, or `None` once `deadline` passed.
+async fn accept_or_deadline(
+    listener: &TcpListener,
+    deadline: Option<std::time::Instant>,
+) -> Option<std::io::Result<(smol::net::TcpStream, SocketAddr)>> {
+    match deadline {
+        Some(deadline) => {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                None
+            } else {
+                timeout(remaining, listener.accept()).await.ok()
+            }
+        }
+        None => Some(listener.accept().await),
+    }
+}
+
+/// The stream of a distribution connection, TLS-encrypted or not.
+type Connection = Either<TlsStream<smol::net::TcpStream>, smol::net::TcpStream>;
+
+/// Outcome of the greeting of one accepted connection.
+enum Greeted {
+    /// The connection was refused, logged, and closed; the listener goes on waiting.
+    Refused,
+    /// The connection was answered `accept` and claimed the single distribution slot.
+    Claimed(Arc<Protocol<Connection>>),
+}
+
+/// Greets one accepted connection: TLS handshake, first message, and answer to it.
+/// A connection refused here is logged and closed, the listener never knowing of it;
+/// a valid one is answered `accept` and claims the single distribution slot.
+struct Greeting {
+    acceptor: Option<TlsAcceptor>,
+    version: Version,
+    expect_key: Uuid,
+    emit_key: Uuid,
+    logs_senders: Vec<Sender<Log>>,
+    claimed: Arc<AtomicBool>,
+}
+
+impl Greeting {
+    async fn greet(self, stream: smol::net::TcpStream, addr: SocketAddr) -> Greeted {
+        let Self {
+            acceptor,
+            version,
+            expect_key,
+            emit_key,
+            logs_senders,
+            claimed,
+        } = self;
+
+        let stream = if let Some(acceptor) = acceptor {
+            match timeout(handshake_timeout(), acceptor.accept(stream)).await {
+                Ok(Ok(stream)) => Either::Left(stream),
+                Ok(Err(err)) => {
+                    refused(
+                        &logs_senders,
+                        Some(addr),
+                        format!("TLS handshake failed: {err}"),
+                    )
+                    .await;
+                    return Greeted::Refused;
+                }
+                Err(()) => {
+                    refused(
+                        &logs_senders,
+                        Some(addr),
+                        format!("TLS handshake not completed in {:?}", handshake_timeout()),
+                    )
+                    .await;
+                    return Greeted::Refused;
+                }
+            }
+        } else {
+            Either::Right(stream)
+        };
+
+        let protocol = Arc::new(Protocol::new(stream));
+
+        let ask = match timeout(handshake_timeout(), protocol.recv_message()).await {
+            Ok(Ok(Message::AskDistribution(ask))) => ask,
+            Ok(Ok(message)) => {
+                refused(
+                    &logs_senders,
+                    Some(addr),
+                    format!("Message other than an ask of distribution received: {message:?}"),
+                )
+                .await;
+                return Greeted::Refused;
+            }
+            Ok(Err(err)) => {
+                refused(
+                    &logs_senders,
+                    Some(addr),
+                    format!("Cannot read the ask of distribution: {err}"),
+                )
+                .await;
+                return Greeted::Refused;
+            }
+            Err(()) => {
+                refused(
+                    &logs_senders,
+                    Some(addr),
+                    format!(
+                        "Ask of distribution not received in {:?}",
+                        handshake_timeout()
+                    ),
+                )
+                .await;
+                return Greeted::Refused;
+            }
+        };
+
+        let (accept, reason) = if &ask.melodium_version == &version
+            && ask.distribution_version == VERSION
+            && ask.key == expect_key
+            && &ask.group_id == execution_group_id()
+        {
+            (true, None)
+        } else if ask.key != expect_key {
+            (false, Some("the key is not the expected one".to_string()))
+        } else if &ask.melodium_version != &version {
+            (
+                false,
+                Some(format!(
+                    "its Mélodium version {} differs from {version}",
+                    ask.melodium_version
+                )),
+            )
+        } else if ask.distribution_version != VERSION {
+            (
+                false,
+                Some(format!(
+                    "its distribution version {} differs from {}",
+                    ask.distribution_version, VERSION
+                )),
+            )
+        } else {
+            (
+                false,
+                Some(format!(
+                    "its group {} differs from {}",
+                    ask.group_id,
+                    execution_group_id()
+                )),
+            )
+        };
+
+        // A connection arriving while another one already claimed the distribution is
+        // refused before anything is answered to it.
+        if accept && claimed.load(Ordering::SeqCst) {
+            refused(
+                &logs_senders,
+                Some(addr),
+                "a distribution was already taken by another connection".to_string(),
+            )
+            .await;
+            return Greeted::Refused;
+        }
+
+        let confirmation = Message::ConfirmDistribution(ConfirmDistribution {
+            melodium_version: version.clone(),
+            distribution_version: VERSION.clone(),
+            key: emit_key,
+            accept,
+            confirming_run_id: *melodium_engine::execution_run_id(),
+            group_id: *melodium_engine::execution_group_id(),
+        });
+
+        if !accept {
+            // The refusal is answered, the attempt logged, and the listener goes on
+            // waiting: this is not a launch failure, `launched` is told nothing of it.
+            let _ = protocol.send_message(confirmation).await;
+            refused(&logs_senders, Some(addr), reason.unwrap()).await;
+            return Greeted::Refused;
+        }
+
+        if protocol.send_message(confirmation).await.is_err() {
+            refused(
+                &logs_senders,
+                Some(addr),
+                "the connection closed before the distribution was confirmed".to_string(),
+            )
+            .await;
+            return Greeted::Refused;
+        }
+
+        // This connection claims the single distribution slot.
+        if claimed.swap(true, Ordering::SeqCst) {
+            refused(
+                &logs_senders,
+                Some(addr),
+                "a distribution was already taken by another connection".to_string(),
+            )
+            .await;
+            return Greeted::Refused;
+        }
+
+        Greeted::Claimed(protocol)
+    }
+}
+
+/// Logs a refused connection attempt, with its address and the reason, to the logs of
+/// the worker. Refusals are not launch failures: they are not reported as such to the
+/// API, only the `--wait` timeout is.
+async fn refused(logs_senders: &[Sender<Log>], addr: Option<SocketAddr>, reason: String) {
+    let message = match addr {
+        Some(addr) => format!("Connection from {addr} refused: {reason}"),
+        None => format!("Connection refused: {reason}"),
+    };
+    let log = Log {
+        timestamp: chrono::Utc::now(),
+        level: Level::Warning,
+        label: "distribution".to_string(),
+        message,
+        track_id: None,
+        run_id: Some(*melodium_engine::execution_run_id()),
+        group_id: Some(*melodium_engine::execution_group_id()),
+    };
+    for sender in logs_senders {
+        let _ = sender.send(log.clone()).await;
+    }
 }
 
 /// Returns `true` if the run actually launched and went through its lifecycle; `false` if
@@ -218,17 +599,8 @@ pub async fn launch_listen_localcert(
     debug_senders: Vec<Sender<Event>>,
     debug_level: Option<DebugLevel>,
     program_dump_sender: Option<Sender<ProgramDump>>,
-    launched: Option<
-        Box<
-            dyn FnOnce(
-                Result<(), String>,
-            )
-                -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
-        >,
-    >,
-    ended: Option<
-        Box<dyn FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
-    >,
+    launched: Option<LaunchedCallback>,
+    ended: Option<EndedCallback>,
 ) -> bool {
     launch_listen(
         bind,
@@ -267,48 +639,21 @@ pub async fn launch_listen_unsecure(
     debug_senders: Vec<Sender<Event>>,
     debug_level: Option<DebugLevel>,
     program_dump_sender: Option<Sender<ProgramDump>>,
-    launched: Option<
-        Box<
-            dyn FnOnce(
-                Result<(), String>,
-            )
-                -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
-        >,
-    >,
-    ended: Option<
-        Box<dyn FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
-    >,
+    launched: Option<LaunchedCallback>,
+    ended: Option<EndedCallback>,
 ) -> bool {
     let listener = TcpListener::bind(bind).await.unwrap();
 
-    let accept_stream = async {
-        let (stream, _addr) = listener.accept().await.unwrap();
-
-        stream
-    };
-
-    let stream = if let Some(wait_for) = wait_for {
-        match timeout(wait_for, accept_stream).await {
-            Ok(stream) => stream,
-            Err(_) => {
-                if let Some(launched) = launched {
-                    launched(Err("Distribution timeout".to_string())).await;
-                }
-                return false;
-            }
-        }
-    } else {
-        accept_stream.await
-    };
-
-    launch_listen_stream(
-        stream,
+    listen_loop(
+        listener,
+        None,
         false,
-        version,
+        version.clone(),
         expect_key,
         emit_key,
         loader,
         secret_sources,
+        wait_for,
         max_duration,
         logs_senders,
         debug_senders,
@@ -320,68 +665,28 @@ pub async fn launch_listen_unsecure(
     .await
 }
 
+/// Runs the distribution on a connection whose ask of distribution was validated and
+/// answered with `accept`, launching it with the taken `launch` context.
+///
 /// Returns `true` if the run actually launched and went through its lifecycle; `false` if
-/// launch never happened. `ended`, if given, is called once that lifecycle is genuinely over
-/// (protocol/engine teardown complete), before this function returns.
+/// launch never happened. `ended`, if given, is called once that lifecycle is genuinely
+/// over (protocol/engine teardown complete), before this function returns.
 async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
-    stream: S,
+    protocol: Arc<Protocol<S>>,
     encrypted: bool,
-    version: &Version,
-    expect_key: Uuid,
-    emit_key: Uuid,
-    loader: Loader,
-    secret_sources: Vec<(String, Arc<dyn SecretSource>)>,
-    max_duration: Option<Duration>,
-    logs_senders: Vec<Sender<Log>>,
-    debug_senders: Vec<Sender<Event>>,
-    debug_level: Option<DebugLevel>,
-    program_dump_sender: Option<Sender<ProgramDump>>,
-    launched: Option<
-        Box<
-            dyn FnOnce(
-                Result<(), String>,
-            )
-                -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
-        >,
-    >,
-    ended: Option<
-        Box<dyn FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
-    >,
+    launch: Launch,
+    logs_senders: &[Sender<Log>],
 ) -> bool {
-    let protocol = Arc::new(Protocol::new(stream));
-
-    match protocol.recv_message().await {
-        Ok(Message::AskDistribution(ask)) => {
-            let accept = &ask.melodium_version == version
-                && ask.distribution_version == VERSION
-                && ask.key == expect_key
-                && &ask.group_id == execution_group_id();
-            protocol
-                .send_message(Message::ConfirmDistribution(ConfirmDistribution {
-                    melodium_version: version.clone(),
-                    distribution_version: VERSION.clone(),
-                    key: emit_key,
-                    accept,
-                    confirming_run_id: *melodium_engine::execution_run_id(),
-                    group_id: *melodium_engine::execution_group_id(),
-                }))
-                .await
-                .unwrap();
-
-            if !accept {
-                if let Some(launched) = launched {
-                    launched(Err("Distribution refused".to_string())).await;
-                }
-                return false;
-            }
-        }
-        _ => {
-            if let Some(launched) = launched {
-                launched(Err("No distribution asked".to_string())).await;
-            }
-            return false;
-        }
-    }
+    let Launch {
+        loader,
+        secret_sources,
+        max_duration,
+        debug_senders,
+        debug_level,
+        program_dump_sender,
+        launched,
+        ended,
+    } = launch;
 
     let (distributed_collection, entrypoint, parameters) = match protocol.recv_message().await {
         Ok(Message::LoadAndLaunch(lal)) => {
@@ -530,7 +835,7 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
     let (logs_sender, logs_receiver) = bounded(log_channel_capacity());
     engine.add_logs_listener(logs_sender);
     for log_sender in logs_senders {
-        engine.add_logs_listener(log_sender);
+        engine.add_logs_listener(log_sender.clone());
     }
     let watchdog_logs_receiver = logs_receiver.clone();
 
