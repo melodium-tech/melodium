@@ -21,6 +21,7 @@ const PUSH_SCRIPT: &str = include_str!("../../../run_artifacts_push.mel");
 const FILE_SCRIPT: &str = include_str!("../../../run_artifacts_file.mel");
 const FETCH_SCRIPT: &str = include_str!("../../../run_artifacts_fetch.mel");
 const STEP_SCRIPT: &str = include_str!("../../../run_artifacts_step.mel");
+const EVIDENCE_SCRIPT: &str = include_str!("../../../run_artifacts_evidence.mel");
 
 const RUN_ID: &str = "15515515-0155-0155-0155-155155155155";
 const RUN_TOKEN: &str = "cad_v_run-artifacts-run-token";
@@ -207,6 +208,22 @@ fn api(state: &mut State, base: &str, request: &Request, next: &mut usize) -> Op
     let segments: Vec<&str> = path.split('/').collect();
     Some(match (request.method.as_str(), segments.as_slice()) {
         ("POST", ["artifacts"]) => {
+            // As api.melodium.tech, refusing kinds of evidence it does not know.
+            let kinds = [
+                "sbom",
+                "vulnerability_report",
+                "test_report",
+                "license_report",
+                "other",
+            ];
+            if !(body["evidence"].is_null()
+                || kinds.contains(&body["evidence"].as_str().unwrap_or_default()))
+            {
+                return Some((
+                    400,
+                    json!({"error": format!("unknown evidence kind {}", body["evidence"])}),
+                ));
+            }
             *next += 1;
             let artifact_id = format!("00000000-0000-0000-0001-{:012}", *next);
             state.artifacts.insert(
@@ -571,6 +588,7 @@ fn directories_are_pushed_then_fetched() {
             "access": "public",
             "retention": {"days": 30},
             "lock": false,
+            "evidence": "test_report",
         })
     );
     // Links are left out.
@@ -633,6 +651,7 @@ fn files_are_pushed_alone() {
     let binary = artifact(&mock, "binary").expect(&stdout);
     assert_eq!(binary.request["retention"], json!("never"));
     assert_eq!(binary.request["entrypoint"], Value::Null);
+    assert_eq!(binary.request["evidence"], Value::Null);
     assert_eq!(binary.files.keys().collect::<Vec<_>>(), ["hexyl"]);
 
     let _ = std::fs::remove_dir_all(&pushed);
@@ -819,6 +838,75 @@ fn steps_push_artifacts_once_commands_succeed() {
     }
 }
 
+/// SHA-256 of `content`, in lowercase hexadecimal.
+fn sha256(content: &[u8]) -> String {
+    let mut digest = Command::new("sha256sum")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    digest.stdin.take().unwrap().write_all(content).unwrap();
+    let output = digest.wait_with_output().unwrap();
+    String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+#[cfg(unix)]
+fn files_are_pushed_as_evidence() {
+    let evidence = temp_file("run_artifacts", "evidence.mel", EVIDENCE_SCRIPT);
+    let mock = api_server();
+    let sbom = br#"{"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}"#.to_vec();
+    let pushed = volume("evidence", &[("sbom.cdx.json", sbom.clone())]);
+
+    let output = run(
+        &evidence,
+        Some(&mock.address),
+        &pushed,
+        &[
+            "--name",
+            "tool-sbom",
+            "--path",
+            "site/sbom.cdx.json",
+            "--kind",
+            "sbom",
+        ],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{:?}", output);
+    assert_contains(&stdout, "evidence: pushed");
+    let pushed_sbom = artifact(&mock, "tool-sbom").expect(&stdout);
+    assert_eq!(pushed_sbom.request["evidence"], json!("sbom"));
+    assert_eq!(pushed_sbom.request["lock"], json!(true));
+    assert_eq!(pushed_sbom.request["access"], json!("public"));
+    // The SHA-256 of the file is computed while uploading, and declared at completion.
+    assert_eq!(pushed_sbom.files["sbom.cdx.json"].sha256, sha256(&sbom));
+    assert_no_credentials(&output);
+
+    // A kind api.melodium.tech does not know fails the push, with its reason.
+    let output = run(
+        &evidence,
+        Some(&mock.address),
+        &pushed,
+        &[
+            "--name",
+            "tool-invoice",
+            "--path",
+            "site/sbom.cdx.json",
+            "--kind",
+            "invoice",
+        ],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_contains(&stdout, "evidence: not pushed");
+    assert_contains(&stdout, "unknown evidence kind");
+    assert!(artifact(&mock, "tool-invoice").is_none());
+
+    let _ = std::fs::remove_dir_all(&pushed);
+}
+
 pub fn run_cases() -> ! {
     let mut cases: Vec<(&str, fn())> = Vec::new();
     cases.push((
@@ -826,6 +914,9 @@ pub fn run_cases() -> ! {
         directories_are_pushed_then_fetched,
     ));
     cases.push(("files_are_pushed_alone", files_are_pushed_alone));
+    // Digests are checked with `sha256sum`.
+    #[cfg(unix)]
+    cases.push(("files_are_pushed_as_evidence", files_are_pushed_as_evidence));
     cases.push(("tampered_files_are_removed", tampered_files_are_removed));
     cases.push((
         "revealed_values_never_leave_in_artifacts",

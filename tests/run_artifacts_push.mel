@@ -16,7 +16,8 @@ use std/ops/option::|wrap
 use work/resources::getFileSystem
 use work/artifact::pushArtifact
 
-// Pushes `path` of the volume `data` as the artifact `name`, a render showing `index.html`.
+// Pushes `path` of the volume `data` as the artifact `name`, a render showing `index.html`, kept
+// as a test report.
 treatment main(const name: string, const path: string = "site", const parallel: u32 = 4)
 {
     startup()
@@ -25,7 +26,7 @@ treatment main(const name: string, const path: string = "site", const parallel: 
     getFileSystem()
     emitPath: emit<string>(value=path)
     emitName: emit<string>(value=name)
-    pushArtifact(entrypoint=|wrap<string>("index.html"), access="public", retention_days=30, parallel=parallel)
+    pushArtifact(entrypoint=|wrap<string>("index.html"), access="public", retention_days=30, evidence=|wrap<string>("test_report"), parallel=parallel)
     logPushed: logInfoMessage(label="artifact", message="pushed")
     logNotPushed: logInfoMessage(label="artifact", message="not pushed")
     logPushError: logError(label="artifact")

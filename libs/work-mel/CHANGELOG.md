@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Adding evidence artifacts to `work/artifact`: `pushArtifact` and `pushArtifactFile` take an `evidence` kind (`sbom`, `vulnerability_report`, `test_report`, `license_report`, `other`), and `pushEvidence` pushes a file as evidence of a kind it receives, for programs that only know it while running. api.melodium.tech keeps evidence locked, at least as long as the compliance records of the run, and lists it in the provenance of the run with the SHA-256 of each file, which pushes already compute while uploading (#175).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `work/artifact`: `pushArtifact` pushes the files of a directory as a run artifact of api.melodium.tech, each file in a track of its own (`std/flow/scatter`), read, scanned for revealed secret values with its path, and uploaded in parts while it is read, with its entrypoint (renders), access, retention and lock; `pushArtifactFile` pushes a single file under its name; `fetchArtifact` writes the files of an artifact of a run, downloaded with resumption and checked against their sha256, a file that differs being removed (#155).
