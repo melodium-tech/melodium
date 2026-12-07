@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Adding `work/resources/source`: `Source` and `|source(repository, revision, reference, path)`, the source a run builds from as the program declares it, an empty part being one not given. `distant` takes it as `source` and sends it in the request of the worker with the `program` origin; api.melodium.tech records it on the run, where runs started by the worker inherit it, and in the provenance it signs for the run, marked as the claim of the program (#178).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `work/artifact`: `pushArtifact` pushes the files of a directory as a run artifact of api.melodium.tech, each file in a track of its own (`std/flow/scatter`), read, scanned for revealed secret values with its path, and uploaded in parts while it is read, with its entrypoint (renders), access, retention and lock; `pushArtifactFile` pushes a single file under its name; `fetchArtifact` writes the files of an artifact of a run, downloaded with resumption and checked against their sha256, a file that differs being removed (#155).
