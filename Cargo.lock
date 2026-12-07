@@ -2417,7 +2417,6 @@ dependencies = [
  "melodium-engine",
  "melodium-macro",
  "melodium-share",
- "rustls-pemfile",
  "smol",
  "std-mel",
  "uuid",
