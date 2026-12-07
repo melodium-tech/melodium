@@ -329,7 +329,9 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
             image: Some(
                 Image::parse(container.image.clone()).map_err(|err| vec![err.to_string()])?,
             ),
-            command: Some(compose_spec::service::Command::List(vec![
+            // Executors only exec into it: it idles as its entrypoint, replacing the image's own,
+            // which can be a program that ends at once, such as `trivy` for Trivy images.
+            entrypoint: Some(compose_spec::service::Command::List(vec![
                 "/bin/sh".to_string(),
                 "-c".to_string(),
                 "trap : TERM INT; sleep 9999999999d & wait".to_string(),

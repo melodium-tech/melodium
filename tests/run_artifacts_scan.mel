@@ -1,0 +1,65 @@
+#!/usr/bin/env melodium
+#! name = run_artifacts_scan
+#! version = 0.1.0
+#! require = std:0.11.1 net:0.11.1 work:0.11.1 distrib:0.11.1 cicd:0.11.1
+
+use std/engine/util::startup
+use std/engine/log::logInfoMessage
+use std/engine/log::logError
+use std/flow::emit
+use std/data/map::|entry
+use std/ops/option::|wrap
+use net/ip::|localhost_ipv4
+use net/ip::|from_ipv4
+use work/access::Access
+use work/access::|new_access
+use distrib::start
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::stopRunner
+use cicd/steps::scanStep
+use cicd/scan::Severity
+use cicd/scan::|critical
+use cicd/scan::|directory
+use cicd/scan::|ignored
+
+// Scans the directory `target` of the volume `data`, mounted at `mount_point`, on the local
+// executor of the runner listening on `port`, failing on critical vulnerabilities, one of them
+// ignored.
+treatment main(const port: u16, const mount_point: string, const target: string, const name: string)
+  model runner: CicdRunnerEngine()
+{
+    startup()
+
+    emitAccess: emit<Access>(value=|new_access([|from_ipv4(|localhost_ipv4())], port, "env:MELODIUM_SECRET_DIST_REMOTE_KEY", "env:MELODIUM_SECRET_DIST_SELF_KEY"))
+    start[distributor=runner](params=|entry<string>("label", name))
+    logStartError: logError(label="runner")
+    startup.trigger -> emitAccess.trigger,emit -> start.access
+    start.error -> logStartError.message
+
+    scanStep[runner=runner](
+        name=name,
+        target=|directory(target),
+        filesystem="data",
+        mount_point=mount_point,
+        fail_on=|wrap<Severity>(|critical()),
+        ignore=[|ignored("CVE-2019-19844", "Password reset is not exposed")],
+        stop_on_failure=false
+    )
+    start.ready -> scanStep.trigger
+
+    logStarted: logInfoMessage(label="scan", message="started")
+    logSuccess: logInfoMessage(label="scan", message="success")
+    logVulnerable: logInfoMessage(label="scan", message="vulnerable")
+    logScanError: logInfoMessage(label="scan", message="error")
+    logFailed: logInfoMessage(label="scan", message="failed")
+    logFinished: logInfoMessage(label="scan", message="finished")
+    scanStep.started ----> logStarted.trigger
+    scanStep.success ----> logSuccess.trigger
+    scanStep.vulnerable -> logVulnerable.trigger
+    scanStep.error ------> logScanError.trigger
+    scanStep.failed -----> logFailed.trigger
+    scanStep.finished ---> logFinished.trigger
+
+    stopRunner[runner=runner]()
+    scanStep.finished -> stopRunner.trigger
+}
