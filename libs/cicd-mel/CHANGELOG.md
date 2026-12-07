@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Adding `|evidence(filesystem, path, name, kind)` to `cicd/artifact`: a file of a step pushed as evidence of `kind` (`sbom`, `vulnerability_report`, `test_report`, `license_report`, `other`) once commands succeed, usable in the `artifacts` of `stepOn`, `simpleStep` and their variants, so programs keep as evidence the reports their own tools produce, such as test reports or an SBOM from `cargo cyclonedx`. `Artifact` gains `evidence`, and `unpack` gives it (#176).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `cicd/artifact`: `Artifact`, `|artifact(filesystem, path, name)` for the files of a directory and `|artifact_file` for a single file, and `artifacts` on `stepOn`, `simpleStep` and their variants, pushed as run artifacts of api.melodium.tech once commands succeed, each in a track of its own, before the step finishes; an artifact that cannot be pushed only logs a warning (#155).

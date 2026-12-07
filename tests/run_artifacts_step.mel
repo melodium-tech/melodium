@@ -17,21 +17,23 @@ use process/environment::Environment
 use cicd/artifact::Artifact
 use cicd/artifact::|artifact
 use cicd/artifact::|artifact_file
+use cicd/artifact::|evidence
 use cicd/steps::step
 
 // Runs a step on the local executor, its command writing `report` in the volume `data` at
-// `directory` and `out/tool` in the local file system (the engine running in `directory`), then
-// exiting with `exit`; `report` and `tool` are its artifacts.
+// `directory`, and `out/tool` and `out/tests.xml` in the local file system (the engine running in
+// `directory`), then exiting with `exit`; `report` and `tool` are its artifacts, and `tests.xml`
+// its evidence.
 treatment main(const directory: string, const exit: string = "0")
 {
     startup()
 
     emitExecutor: emit<Option<string>>(value=_)
     emitEnvironment: emit<Option<Environment>>(value=_)
-    emitCommands: emit<Vec<Command>>(value=[|command("sh", ["-c", "mkdir -p \"$0/report/nested\" \"$0/out\" && echo '<h1>Report</h1>' > \"$0/report/index.html\" && echo data > \"$0/report/nested/data.txt\" && echo tool > \"$0/out/tool\" && exit $1", directory, exit])])
+    emitCommands: emit<Vec<Command>>(value=[|command("sh", ["-c", "mkdir -p \"$0/report/nested\" \"$0/out\" && echo '<h1>Report</h1>' > \"$0/report/index.html\" && echo data > \"$0/report/nested/data.txt\" && echo tool > \"$0/out/tool\" && echo '<testsuites/>' > \"$0/out/tests.xml\" && exit $1", directory, exit])])
     streamCommands: stream<Vec<Command>>()
     flattenCommands: flatten<Command>()
-    emitArtifacts: emit<Vec<Artifact>>(value=[|artifact(|wrap<string>("data"), "report", "report"), |artifact_file(_, "out/tool", "binary")])
+    emitArtifacts: emit<Vec<Artifact>>(value=[|artifact(|wrap<string>("data"), "report", "report"), |artifact_file(_, "out/tool", "binary"), |evidence(_, "out/tests.xml", "tests", "test_report")])
     streamArtifacts: stream<Vec<Artifact>>()
     flattenArtifacts: flatten<Artifact>()
 
