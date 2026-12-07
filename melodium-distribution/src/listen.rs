@@ -192,8 +192,28 @@ pub async fn launch_listen(
     launched: Option<LaunchedCallback>,
     ended: Option<EndedCallback>,
 ) -> bool {
-    let acceptor = acceptor(certificate_chain, key).unwrap();
-    let listener = TcpListener::bind(bind).await.unwrap();
+    let acceptor = match acceptor(certificate_chain, key) {
+        Ok(acceptor) => acceptor,
+        Err(err) => {
+            return not_listening(
+                &logs_senders,
+                launched,
+                format!("Cannot use the TLS certificate and key: {err}"),
+            )
+            .await;
+        }
+    };
+    let listener = match TcpListener::bind(bind).await {
+        Ok(listener) => listener,
+        Err(err) => {
+            return not_listening(
+                &logs_senders,
+                launched,
+                format!("Cannot listen on {bind}: {err}"),
+            )
+            .await;
+        }
+    };
 
     listen_loop(
         listener,
@@ -243,6 +263,25 @@ async fn listen_loop(
     launched: Option<LaunchedCallback>,
     ended: Option<EndedCallback>,
 ) -> bool {
+    // The address actually bound, so a port chosen by the system (port 0) is told too.
+    let local_addr = listener
+        .local_addr()
+        .map(|addr| addr.to_string())
+        .unwrap_or_else(|_| "unknown address".to_string());
+    log(
+        &logs_senders,
+        Level::Info,
+        format!(
+            "Listening on {local_addr} {}, waiting {} for a distant engine to ask for distribution",
+            if encrypted { "with TLS" } else { "without TLS" },
+            match wait_for {
+                Some(wait_for) => format!("up to {wait_for:?}"),
+                None => "without time limit".to_string(),
+            }
+        ),
+    )
+    .await;
+
     let deadline = wait_for.map(|wait_for| std::time::Instant::now() + wait_for);
     let claimed = Arc::new(AtomicBool::new(false));
     let launch = AsyncMutex::new(Some(Launch {
@@ -347,6 +386,15 @@ async fn listen_loop(
                         return false;
                     }
                 }
+                log(
+                    &logs_senders,
+                    Level::Error,
+                    format!(
+                        "No distant engine asked for distribution within {:?}",
+                        wait_for.unwrap_or_default()
+                    ),
+                )
+                .await;
                 if let Some(launch) = launch.lock().await.take() {
                     if let Some(launched) = launch.launched {
                         launched(Err("Distribution timeout".to_string())).await;
@@ -557,6 +605,16 @@ impl Greeting {
             return Greeted::Refused;
         }
 
+        log(
+            &logs_senders,
+            Level::Info,
+            format!(
+                "Connection from {addr} accepted, distribution taken by run {}",
+                ask.asking_run_id
+            ),
+        )
+        .await;
+
         Greeted::Claimed(protocol)
     }
 }
@@ -569,9 +627,28 @@ async fn refused(logs_senders: &[Sender<Log>], addr: Option<SocketAddr>, reason:
         Some(addr) => format!("Connection from {addr} refused: {reason}"),
         None => format!("Connection refused: {reason}"),
     };
+    log(logs_senders, Level::Warning, message).await;
+}
+
+/// Logs that the listener could not start, and tells `launched` the launch failed.
+/// Always gives `false`, as no distribution was launched.
+async fn not_listening(
+    logs_senders: &[Sender<Log>],
+    launched: Option<LaunchedCallback>,
+    message: String,
+) -> bool {
+    log(logs_senders, Level::Error, message.clone()).await;
+    if let Some(launched) = launched {
+        launched(Err(message)).await;
+    }
+    false
+}
+
+/// Logs `message` from the listener, labelled `distribution`, to the logs of the worker.
+async fn log(logs_senders: &[Sender<Log>], level: Level, message: String) {
     let log = Log {
         timestamp: chrono::Utc::now(),
-        level: Level::Warning,
+        level,
         label: "distribution".to_string(),
         message,
         track_id: None,
@@ -642,7 +719,17 @@ pub async fn launch_listen_unsecure(
     launched: Option<LaunchedCallback>,
     ended: Option<EndedCallback>,
 ) -> bool {
-    let listener = TcpListener::bind(bind).await.unwrap();
+    let listener = match TcpListener::bind(bind).await {
+        Ok(listener) => listener,
+        Err(err) => {
+            return not_listening(
+                &logs_senders,
+                launched,
+                format!("Cannot listen on {bind}: {err}"),
+            )
+            .await;
+        }
+    };
 
     listen_loop(
         listener,
@@ -707,8 +794,10 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
             (lal.collection, lal.entrypoint, lal.parameters)
         }
         _ => {
+            let message = "No load provided".to_string();
+            log(logs_senders, Level::Error, message.clone()).await;
             if let Some(launched) = launched {
-                launched(Err("No load provided".to_string())).await;
+                launched(Err(message)).await;
             }
             return false;
         }
@@ -734,6 +823,12 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
     }
 
     if let Err(fail) = result.as_result() {
+        log(
+            logs_senders,
+            Level::Error,
+            format!("Cannot load the distributed program: {fail}"),
+        )
+        .await;
         protocol
             .send_message(Message::LaunchStatus(messages::LaunchStatus::Failure(
                 fail.to_string(),
@@ -799,6 +894,7 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
             }
             None => {
                 let message = format!("Parameter '{name}' could not be received");
+                log(logs_senders, Level::Error, message.clone()).await;
                 let _ = protocol
                     .send_message(Message::LaunchStatus(messages::LaunchStatus::Failure(
                         message.clone(),
@@ -847,6 +943,12 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
     let watchdog_debug_receiver = debug_receiver.clone();
 
     if let Err(fail) = engine.genesis(&entrypoint, values).as_result() {
+        log(
+            logs_senders,
+            Level::Error,
+            format!("Cannot launch {entrypoint}: {fail}"),
+        )
+        .await;
         protocol
             .send_message(Message::LaunchStatus(messages::LaunchStatus::Failure(
                 fail.to_string(),
@@ -863,6 +965,13 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
         .send_message(Message::LaunchStatus(messages::LaunchStatus::Ok))
         .await
         .unwrap();
+
+    log(
+        logs_senders,
+        Level::Info,
+        format!("Distribution launched, running {entrypoint}"),
+    )
+    .await;
 
     if let Some(launched) = launched {
         launched(Ok(())).await;
@@ -1344,7 +1453,7 @@ fn acceptor(
         .collect();
     let key = rustls_pemfile::pkcs8_private_keys(&mut key)
         .next()
-        .unwrap()?;
+        .ok_or("no PKCS8 private key found")??;
 
     Ok(TlsAcceptor::from(Arc::new(
         futures_rustls::rustls::ServerConfig::builder_with_protocol_versions(&[

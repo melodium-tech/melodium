@@ -3,6 +3,8 @@
 //! engine asking with a wrong key is refused, logged with its address and the reason,
 //! and closed, without ending the worker nor delaying the right engine. A `--wait`
 //! timeout with nobody connecting is not a run: the worker exits with an error.
+//! The worker tells where it listens, which connection it accepted, and why it could
+//! not listen, on its output and in its `--logs` file.
 
 use std::io::Write;
 use std::net::TcpStream;
@@ -72,6 +74,7 @@ fn clear_run_files() {
     let _ = std::fs::remove_file("ok.log");
     let _ = std::fs::remove_file("failure.log");
     let _ = std::fs::remove_file("reply.log");
+    let _ = std::fs::remove_file("dist.log");
 }
 
 fn run_the_right_engine() {
@@ -111,8 +114,19 @@ fn wait_dist_end(dist: &mut Child) {
 /// A `--wait` timeout with nobody connecting is not a run: the worker says so and
 /// exits with a non-zero code, instead of looking like a successful one.
 fn wait_timeout_exits_with_an_error() {
+    clear_run_files();
+
     let output = melodium()
-        .args(["dist", "--localhost", "--port", "0", "--wait", "1"])
+        .args([
+            "dist",
+            "--localhost",
+            "--port",
+            "0",
+            "--wait",
+            "1",
+            "--logs",
+            "dist.log",
+        ])
         .env("MELODIUM_DIST_RECV_KEY", RECV_KEY)
         .env("MELODIUM_DIST_SEND_KEY", SEND_KEY)
         .output()
@@ -126,6 +140,61 @@ fn wait_timeout_exits_with_an_error() {
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("no distribution was launched"), "{stderr}");
+
+    // The port chosen by the system is told, and so is the timeout, both on the output
+    // and in the logs file.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let logs = std::fs::read_to_string("dist.log").unwrap_or_default();
+    for text in [&*stdout, &*logs] {
+        assert!(
+            text.contains("Listening on 127.0.0.1:"),
+            "listening not logged: {text}"
+        );
+        assert!(
+            !text.contains("Listening on 127.0.0.1:0 "),
+            "port chosen by the system not logged: {text}"
+        );
+        assert!(text.contains("with TLS"), "TLS not logged: {text}");
+        assert!(
+            text.contains("No distant engine asked for distribution within 1s"),
+            "timeout not logged: {text}"
+        );
+    }
+}
+
+/// A port already taken is not listened on: the worker says why, instead of panicking,
+/// and exits with an error.
+fn port_in_use_exits_with_an_error() {
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("cannot bind a port");
+    let port = taken.local_addr().unwrap().port();
+
+    let output = melodium()
+        .args([
+            "dist",
+            "--localhost",
+            "--port",
+            &port.to_string(),
+            "--wait",
+            "1",
+        ])
+        .env("MELODIUM_DIST_RECV_KEY", RECV_KEY)
+        .env("MELODIUM_DIST_SEND_KEY", SEND_KEY)
+        .output()
+        .expect("failed to launch Mélodium executable");
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "a port in use must exit with an error: {:?}",
+        output
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stdout.contains(&format!("Cannot listen on 127.0.0.1:{port}")),
+        "bind failure not logged: {stdout}"
+    );
+    assert!(!stderr.contains("panicked"), "{stderr}");
 }
 
 /// A client sending garbage instead of TLS, then an engine asking with a wrong key,
@@ -190,6 +259,16 @@ fn garbage_then_wrong_key_then_the_right_engine_runs() {
         stdout.contains("the key is not the expected one"),
         "wrong key reason not logged: {stdout}"
     );
+    for expected in [
+        format!("Listening on 127.0.0.1:{DIST_PORT} with TLS"),
+        "accepted, distribution taken by run".to_string(),
+        "Distribution launched".to_string(),
+    ] {
+        assert!(
+            stdout.contains(&expected),
+            "'{expected}' not logged: {stdout}"
+        );
+    }
 }
 
 /// A client opening TCP and never speaking does not hold the listener: the right
@@ -220,6 +299,10 @@ fn main() {
         (
             "wait_timeout_exits_with_an_error",
             wait_timeout_exits_with_an_error,
+        ),
+        (
+            "port_in_use_exits_with_an_error",
+            port_in_use_exits_with_an_error,
         ),
         (
             "garbage_then_wrong_key_then_the_right_engine_runs",
