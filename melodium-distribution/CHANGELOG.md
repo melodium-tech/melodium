@@ -4,6 +4,7 @@
 ## [Unreleased]
 
 - `melodium dist` keeps accepting connections until one sends a valid, accepted ask of distribution, or `--wait` runs out: a connection failing its TLS handshake, sending anything else, or being refused (wrong key, group or versions) is answered, logged with its address and the reason, and closed, the listener going on waiting. Each pending connection gets a short timeout (`MELODIUM_DIST_HANDSHAKE_TIMEOUT_SECS`, 10 seconds by default) for its handshake and first message, and handshakes run concurrently, so a slow or silent client never holds the listener. Refused attempts are not launch failures: only the `--wait` timeout is reported to the API, and `melodium dist` then exits with a non-zero code saying no distribution was launched (#171).
+- The listener logs where it listens (the address actually bound, so a port chosen by the system is told), with or without TLS and for how long it waits, the connection it accepted and the run asking, the launch of the distribution or why it failed, and the `--wait` timeout. An address that cannot be listened on, or a TLS certificate and key that cannot be used, is logged and fails the launch instead of panicking (#122).
 
 ## [v0.11.1] (2026-11-06)
 

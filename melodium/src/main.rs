@@ -833,14 +833,14 @@ fn dist(args: Dist) {
                     Ok(cert) => cert,
                     Err(err) => {
                         eprintln!("{}: '{certificate}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
                 let key_content = match std::fs::read(&key) {
                     Ok(key) => key,
                     Err(err) => {
                         eprintln!("{}: '{key}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
                 distribution_launched = smol::block_on(melodium_distribution::launch_listen(
@@ -870,7 +870,7 @@ fn dist(args: Dist) {
                     "{}: certificate and key must be specified together",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
             (true, None, None) => {
                 distribution_launched =
@@ -899,7 +899,7 @@ fn dist(args: Dist) {
                     "{}: unsecure mode or localhost certs or both certificate and key can be provided, but not all",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
         }
     } else {
@@ -909,14 +909,14 @@ fn dist(args: Dist) {
                     Ok(cert) => cert,
                     Err(err) => {
                         eprintln!("{}: '{certificate}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
                 let key_content = match std::fs::read(&key) {
                     Ok(key) => key,
                     Err(err) => {
                         eprintln!("{}: '{key}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
                 distribution_launched = smol::block_on(melodium_distribution::launch_listen(
@@ -943,7 +943,7 @@ fn dist(args: Dist) {
                     "{}: ip address to bind on, certificate, and key must be specified together",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
             (true, Some(ip), None, None) => {
                 distribution_launched =
@@ -969,14 +969,14 @@ fn dist(args: Dist) {
                     "{}: certificate and key cannot be provided if unsecure mode enabled",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
             (true, None, _, _) => {
                 eprintln!(
                     "{}: ip address to bind on must be specified",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
         }
     }
@@ -1024,7 +1024,7 @@ fn dist(args: Dist) {
 
     if !distribution_launched {
         eprintln!(
-            "{}: no distribution was launched, waiting timed out or the launch was refused",
+            "{}: no distribution was launched, see the logs for the reason",
             "error".bold().red()
         );
         exit(1);
