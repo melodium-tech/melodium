@@ -17,6 +17,7 @@ use work/resources/system::System
 use work/resources::Container
 use work/resources::ServiceContainer
 use work/resources::Volume
+use work/resources/source::Source
 
 /**
 Process dispatcher to spawn workers.
@@ -61,9 +62,13 @@ The runner configuration values are:
 - `service_containers`: list of containers to instanciate alongside Mélodium engine as services;
 - `volumes`: list of filesystem volumes that can be shared between the Mélodium engine and containers.
 
+- `source`: the source the run of the worker builds from, as the program declares it with `work/resources/source::|source`, such as the repository and the commit it checked out.
+
 Every need except `tags` is a requirement, and an operating system and a machine image cannot be requested together.
 
 Tags are hints: they are never a requirement and never a reason to refuse a run. Whatever spawns the worker may use them, for example by copying them to the resources it creates.
+
+The source is recorded by api.melodium.tech on the run of the worker, and in the provenance it signs for the run, as the claim of the program: the program could declare anything, so provenance marks it with the `program` origin. Runs the worker starts need nothing, as they inherit the source of their root run. Runs launched by jobs will get their source from their trigger instead, recorded by the platform.
 
 ## Where the worker is spawned
 
@@ -131,13 +136,14 @@ treatment setupRunner[dispatcher: CicdDispatchEngine, runner: CicdRunnerEngine](
     containers: Vec<Container> = [],
     service_containers: Vec<ServiceContainer> = [],
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     var stop_on_failure: bool = true
   )
   input trigger: Block<void>
   output ready:  Block<void>
   output failed: Block<void>
 {
-    distant[distant_engine=dispatcher](cpu=cpu, memory=memory, storage=storage, edition=edition, arch=arch, system=system, max_duration=max_duration, volumes=volumes, containers=containers, service_containers=service_containers, tags=tags)
+    distant[distant_engine=dispatcher](cpu=cpu, memory=memory, storage=storage, edition=edition, arch=arch, system=system, max_duration=max_duration, volumes=volumes, containers=containers, service_containers=service_containers, tags=tags, source=source)
 
     logDistantErrors: logErrors(label=name)
     distant.errors -> logDistantErrors.messages

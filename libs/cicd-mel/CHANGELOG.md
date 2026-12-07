@@ -5,6 +5,7 @@
 
 - Adding `scanStep` and `scanStepCached` to `cicd/steps`, scanning what a program built on a runner with Trivy: a directory, a file such as a binary, or a container image archive (`cicd/scan::|directory`, `|file`, `|image_archive`). The scan writes a JSON vulnerability report listing every package, and a CycloneDX SBOM with package licenses converted from it, both pushed as evidence (`vulnerability_report`, `sbom`). The findings are then shown in the logs, and with `fail_on` (`|critical`, `|high`, `|medium`, `|low`) vulnerabilities of that severity or above make the step `vulnerable`, once the evidence is pushed. `ignore` leaves vulnerabilities out with a reason (`|ignored`), kept in the report as suppressed. A `cache` keeps the vulnerability database between scans. The scanner is a container of the runner, `|trivy_image()` giving Trivy 0.77.0 pinned by digest (#177).
 - Adding `|evidence(filesystem, path, name, kind)` to `cicd/artifact`: a file of a step pushed as evidence of `kind` (`sbom`, `vulnerability_report`, `test_report`, `license_report`, `other`) once commands succeed, usable in the `artifacts` of `stepOn`, `simpleStep` and their variants, so programs keep as evidence the reports their own tools produce, such as test reports or an SBOM from `cargo cyclonedx`. `Artifact` gains `evidence`, and `unpack` gives it (#176).
+- Adding `source` to `setupRunner`, `simpleStep` and their variants, the source the run of the worker builds from, as the program declares it with `work/resources/source::|source` (#178).
 
 ## [v0.11.1] (2026-11-06)
 

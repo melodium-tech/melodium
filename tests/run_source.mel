@@ -1,0 +1,25 @@
+#!/usr/bin/env melodium
+#! name = run_source
+#! version = 0.1.0
+#! require = std:0.11.1 cicd:0.11.1 work:0.11.1
+
+use std/engine/util::startup
+use std/ops/option::|wrap
+use cicd/runners::CicdDispatchEngine
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::setupRunner
+use work/resources/source::Source
+use work/resources/source::|source
+
+// Asks for a runner, declaring the source the program checked out.
+treatment main(const api_url: string, const repository: string, const revision: string, const reference: string = "")
+  model dispatcher: CicdDispatchEngine(location="api", api_url=|wrap<string>(api_url), api_token="env:MELODIUM_SECRET_SOURCE_TEST_API_TOKEN")
+  model runner: CicdRunnerEngine()
+{
+    startup()
+    setupRunner[dispatcher=dispatcher, runner=runner](
+        name="build", cpu=100, memory=100, storage=100,
+        source=|wrap<Source>(|source(repository, revision, reference, ""))
+    )
+    startup.trigger -> setupRunner.trigger
+}
