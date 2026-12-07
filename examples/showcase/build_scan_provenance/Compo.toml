@@ -1,0 +1,12 @@
+name    = "build_scan_provenance"
+version = "0.1.0"
+
+[dependencies]
+std     = "0.11.1"
+process = "0.11.1"
+work    = "0.11.1"
+distrib = "0.11.1"
+cicd    = "0.11.1"
+
+[entrypoints]
+main = "build_scan_provenance/main::main"

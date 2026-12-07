@@ -1,0 +1,179 @@
+use std/engine/util::startup
+use std/engine/log::logInfoMessage
+use std/engine/log::logErrorMessage
+use std/flow::one
+use std/flow::waitBlock
+use std/data/string_map::|map
+use std/data/string_map::|entry
+use std/ops/option::|wrap
+use std/text/compose::|format
+use process/command::|command
+use work/resources::|container
+use work/resources::|mount
+use work/resources::|volume
+use work/resources/source::Source
+use work/resources/source::|source
+use cicd/runners::CicdDispatchEngine
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::setupRunner
+use cicd/runners::stopRunner
+use cicd/steps::stepOn
+use cicd/steps::scanStep
+use cicd/artifact::|artifact_file
+use cicd/scan::Severity
+use cicd/scan::|critical
+use cicd/scan::|file
+use cicd/scan::|image_archive
+use cicd/scan::|trivy_image
+
+//
+// Build, scan, and verify provenance
+//
+// Builds a Rust binary and a container image holding it, scans both with
+// Trivy, and keeps what the scans produce as evidence on api.melodium.tech,
+// so the provenance api.melodium.tech signs for the run covers the binary,
+// the image and their SBOMs and vulnerability reports.
+//
+//   build:  rust:1.94-alpine; `cargo auditable build`, so the binary
+//           carries the list of crates it was built from, which scanners
+//           read; the binary is pushed as an artifact.
+//   image:  Buildah, without a daemon nor privileges; the binary on
+//           alpine:3.22, saved as an image archive, pushed as an artifact.
+//   scans:  the binary and the image archive, in a Trivy container pinned
+//           by digest; each pushes a CycloneDX SBOM and a vulnerability
+//           report as evidence, and fails on critical vulnerabilities.
+//
+// The program declares the source it builds from (`repository`, `revision`,
+// `reference`), recorded in the provenance as its own claim.
+//
+// Usage:
+//   export MELODIUM_API_TOKEN="my-api-token"
+//   melodium run --api-report Compo.toml
+//
+// Once the run is over, `verify-provenance.sh` checks the provenance of the
+// runner's run with the key api.melodium.tech publishes.
+//
+
+treatment main(
+    const repository: string = "https://github.com/sharkdp/hexyl.git",
+    const revision:   string = "8eb6d4771ce1ec7af65d06bd335457783b77d557",
+    const reference:  string = "refs/tags/v0.17.0",
+    const binary:     string = "hexyl"
+)
+  model dispatcher: CicdDispatchEngine()
+  model runner: CicdRunnerEngine()
+{
+    startup()
+
+    // One runner: the engine, a Rust container, a Buildah container and the
+    // scanner, sharing the volume `data` at /mnt/data.
+    setupRunner[dispatcher=dispatcher, runner=runner](
+        name="build_scan_provenance",
+        cpu=500,
+        memory=500,
+        storage=9000,
+        max_duration=3600,
+        volumes=[|volume("data", 8000)],
+        containers=[
+            |container("rust", 2000, 3000, 9000, _, [|mount("data", "/mnt/data")], "docker.io/library/rust:1.94-alpine", _),
+            |container("buildah", 500, 1000, 9000, _, [|mount("data", "/mnt/data")], "quay.io/buildah/stable:v1.46.1", _),
+            |container("scanner", 1000, 2000, 9000, _, [|mount("data", "/mnt/data")], |trivy_image(), _)
+        ],
+        source=|wrap<Source>(|source(repository, revision, reference, "")),
+        tags=["example=build_scan_provenance"]
+    )
+    startup.trigger -> setupRunner.trigger
+
+    // Build: the binary, with its dependencies embedded by cargo-auditable.
+    build: stepOn[runner=runner](
+        name="build",
+        executor_name=|wrap<string>("rust"),
+        commands=[
+            |command("apk", ["add", "--no-cache", "git", "musl-dev"]),
+            |command("sh", ["-c", "git clone --quiet \"$0\" /mnt/data/src && git -C /mnt/data/src checkout --quiet --detach \"$1\"", repository, revision]),
+            |command("cargo", ["install", "--locked", "--quiet", "cargo-auditable"]),
+            |command("sh", ["-c", "cd /mnt/data/src && CARGO_TARGET_DIR=/mnt/data/target cargo auditable build --release --locked && mkdir -p /mnt/data/build && cp \"/mnt/data/target/release/$0\" \"/mnt/data/build/$0\"", binary])
+        ],
+        artifacts=[|artifact_file(|wrap<string>("data"), |format("build/{binary}", |map([|entry("binary", binary)])), binary)]
+    )
+    setupRunner.ready -> build.trigger
+
+    // Image: the binary on Alpine, saved as an archive, without a daemon.
+    image: stepOn[runner=runner](
+        name="image",
+        executor_name=|wrap<string>("buildah"),
+        commands=[
+            |command("sh", ["-c", "export STORAGE_DRIVER=vfs BUILDAH_ISOLATION=chroot && container=$(buildah from --quiet docker.io/library/alpine:3.22) && buildah copy --quiet \"$container\" \"/mnt/data/build/$0\" \"/usr/local/bin/$0\" && buildah config --cmd '' \"$container\" && buildah config --entrypoint \"[\\\"/usr/local/bin/$0\\\"]\" \"$container\" && buildah commit --quiet \"$container\" \"$0\" > /dev/null && buildah push --quiet \"$0\" \"docker-archive:/mnt/data/build/image.tar:$0:latest\"", binary])
+        ],
+        artifacts=[|artifact_file(|wrap<string>("data"), "build/image.tar", |format("{binary}-image.tar", |map([|entry("binary", binary)])))]
+    )
+    build.success -> image.trigger
+
+    // Scans: SBOMs and vulnerability reports pushed as evidence, failing on
+    // critical vulnerabilities.
+    scanBinary: scanStep[runner=runner](
+        name="binary",
+        target=|file(|format("build/{binary}", |map([|entry("binary", binary)]))),
+        filesystem="data",
+        mount_point="/mnt/data",
+        executor_name=|wrap<string>("scanner"),
+        fail_on=|wrap<Severity>(|critical())
+    )
+    build.success -> scanBinary.trigger
+
+    scanImage: scanStep[runner=runner](
+        name="image",
+        target=|image_archive("build/image.tar"),
+        filesystem="data",
+        mount_point="/mnt/data",
+        executor_name=|wrap<string>("scanner"),
+        fail_on=|wrap<Severity>(|critical())
+    )
+    image.success -> scanImage.trigger
+
+    // Outcomes.
+    logBuilt: logInfoMessage(label="build", message="binary built and pushed")
+    logBuildFailed: logErrorMessage(label="build", message="build failed")
+    logImaged: logInfoMessage(label="image", message="image archive built and pushed")
+    logImageFailed: logErrorMessage(label="image", message="image failed")
+    logBinaryClean: logInfoMessage(label="scan", message="binary: no critical vulnerability")
+    logBinaryVulnerable: logErrorMessage(label="scan", message="binary: critical vulnerabilities found")
+    logBinaryNotScanned: logErrorMessage(label="scan", message="binary: scan failed")
+    logImageClean: logInfoMessage(label="scan", message="image: no critical vulnerability")
+    logImageVulnerable: logErrorMessage(label="scan", message="image: critical vulnerabilities found")
+    logImageNotScanned: logErrorMessage(label="scan", message="image: scan failed")
+    build.success ------> logBuilt.trigger
+    image.success ------> logImaged.trigger
+    scanBinary.success -> logBinaryClean.trigger
+    scanBinary.vulnerable -> logBinaryVulnerable.trigger
+    scanImage.success --> logImageClean.trigger
+    scanImage.vulnerable -> logImageVulnerable.trigger
+
+    buildNotOk: one<void>()
+    build.error --> buildNotOk.a
+    build.failed -> buildNotOk.b,value -> logBuildFailed.trigger
+    imageNotOk: one<void>()
+    image.error --> imageNotOk.a
+    image.failed -> imageNotOk.b,value -> logImageFailed.trigger
+    scanBinary.error -> logBinaryNotScanned.trigger
+    scanImage.error -> logImageNotScanned.trigger
+
+    // The runner stops once nothing runs on it anymore: after a failed
+    // build, after the scan of the binary when the image failed, or after
+    // both scans.
+    imageEnded: waitBlock<void>()
+    imageNotOk.value -----> imageEnded.a
+    scanBinary.finished --> imageEnded.b
+    scansEnded: waitBlock<void>()
+    scanBinary.finished -> scansEnded.a
+    scanImage.finished --> scansEnded.b
+    imageOrScansEnded: one<void>()
+    imageEnded.awaited -> imageOrScansEnded.a
+    scansEnded.awaited -> imageOrScansEnded.b
+    ended: one<void>()
+    buildNotOk.value -------> ended.a
+    imageOrScansEnded.value -> ended.b
+
+    stopRunner[runner=runner]()
+    ended.value -> stopRunner.trigger
+}
