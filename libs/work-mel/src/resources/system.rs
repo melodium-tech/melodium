@@ -8,7 +8,8 @@ use melodium_macro::{mel_data, mel_function};
 /// or one exact machine image. Both cannot be requested at once, and a request may give none.
 ///
 /// `ToString` and `Display` return the operating system family followed by the distribution and the version when given
-/// (e.g. `"linux"`, `"linux nixos"`, `"linux ubuntu 24.04"`, `"windows 2022"`), or `"image "` followed by the image name.
+/// (e.g. `"linux"`, `"linux nixos"`, `"linux ubuntu 24.04"`, `"windows 2022"`, `"windows server-core 2025"`),
+/// or `"image "` followed by the image name.
 #[mel_data(
     traits (PartialEquality Serialize Deserialize Display ToString)
 )]
@@ -71,6 +72,29 @@ pub fn windows() -> System {
 #[mel_function]
 pub fn windows_version(version: string) -> System {
     os(api::OsFamily::Windows, None, Some(version))
+}
+
+/// Return a `windows` operating system of the given installation type, of any version.
+///
+/// The installation type is the `InstallationType` value of
+/// `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion`, lowercased with hyphens, compared
+/// case-insensitively:
+/// - `"server"`: Windows Server with Desktop Experience, its graphical shell and libraries;
+/// - `"server-core"`: Windows Server Core, without them, smaller and quicker to boot, but
+///   lacking what some installers, UI tests and parts of .NET Framework need;
+/// - `"client"`: Windows for desktops, such as Windows 11.
+#[mel_function]
+pub fn windows_distribution(name: string) -> System {
+    os(api::OsFamily::Windows, Some(name), None)
+}
+
+/// Return a `windows` operating system of the given installation type and version
+/// (e.g. `"server-core"` and `"2025"`).
+///
+/// The installation types are those of `|windows_distribution`.
+#[mel_function]
+pub fn windows_distribution_version(name: string, version: string) -> System {
+    os(api::OsFamily::Windows, Some(name), Some(version))
 }
 
 /// Return the `macos` operating system, of any version.
@@ -215,6 +239,13 @@ mod tests {
             format!("{}", os(Windows, None, Some("2022".into())).0),
             "windows 2022"
         );
+        assert_eq!(
+            format!(
+                "{}",
+                os(Windows, Some("server-core".into()), Some("2025".into())).0
+            ),
+            "windows server-core 2025"
+        );
         assert_eq!(format!("{}", os(Macos, None, None).0), "macos");
         assert_eq!(
             format!("{}", os(Freebsd, None, Some("14.2".into())).0),
@@ -223,6 +254,23 @@ mod tests {
         assert_eq!(
             format!("{}", System(api::System::Image("nixos-ci".into())).0),
             "image nixos-ci"
+        );
+    }
+
+    /// As `|windows_distribution_version("server-core", "2025")` gives it.
+    #[test]
+    fn windows_distribution_serialization() {
+        let System(system) = os(Windows, Some("server-core".into()), Some("2025".into()));
+        let api::System::Os(ref os) = system else {
+            panic!("not an operating system")
+        };
+        assert_eq!(
+            serde_json::to_value(os).unwrap(),
+            serde_json::json!({"family": "windows", "distribution": "server-core", "version": "2025"})
+        );
+        assert_eq!(
+            serde_json::to_value(api::SystemRequest(Some(system))).unwrap(),
+            serde_json::json!({"os": {"family": "windows", "distribution": "server-core", "version": "2025"}})
         );
     }
 }
