@@ -55,6 +55,7 @@ async fn detection_does_not_hang() {
         storage: Some(100),
         arch: None,
         system: Default::default(),
+        gpu: None,
         volumes: vec![],
         containers: vec![],
         service_containers: vec![],

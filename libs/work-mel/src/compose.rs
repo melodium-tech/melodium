@@ -81,6 +81,7 @@ const COMPOSE_EDITIONS: [&str; 2] = ["standard", "container"];
 /// (without version) and these editions (or none) are satisfied,
 /// while any machine image, distribution, version, other family or other edition is not.
 /// Only the architecture of the host is satisfied, for the worker and for each container giving one.
+/// GPUs are not given to containers yet, so any GPU need is refused.
 /// Secrets stored on api.melodium.tech, given to containers by name, are out of reach of Compose.
 fn check_needs(request: &Request, host: Arch) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
@@ -129,6 +130,29 @@ fn check_needs(request: &Request, host: Arch) -> Result<(), Vec<String>> {
                 "Compose location cannot satisfy the architecture '{arch}' requested for {who}, only the host one '{host}'"
             ));
         }
+    }
+
+    let gpus = request
+        .gpu
+        .as_ref()
+        .map(|gpu| ("the worker".to_string(), gpu))
+        .into_iter()
+        .chain(request.containers.iter().filter_map(|container| {
+            container
+                .gpu
+                .as_ref()
+                .map(|gpu| (format!("container '{}'", container.name), gpu))
+        }))
+        .chain(request.service_containers.iter().filter_map(|container| {
+            container
+                .gpu
+                .as_ref()
+                .map(|gpu| (format!("service container '{}'", container.name), gpu))
+        }));
+    for (who, gpu) in gpus {
+        errors.push(format!(
+            "Compose location cannot satisfy GPU needs yet, such as the {gpu} requested for {who}"
+        ));
     }
 
     let stored_secrets = request
@@ -999,7 +1023,31 @@ mod needs_tests {
             storage: 100,
             arch,
             mounts: vec![],
+            gpu: None,
         }
+    }
+
+    #[test]
+    fn gpu() {
+        let gpu = crate::api::Gpu {
+            count: 1,
+            vendor: None,
+            model: Some("L4".to_string()),
+            memory: None,
+        };
+        let mut request = request(None);
+        request.containers = vec![container("torch", None)];
+        assert!(check_needs(&request, Arch::Amd64).is_ok());
+
+        request.gpu = Some(gpu.clone());
+        request.containers[0].gpu = Some(gpu);
+        assert_eq!(
+            check_needs(&request, Arch::Amd64).unwrap_err(),
+            vec![
+                "Compose location cannot satisfy GPU needs yet, such as the 1 L4 GPU requested for the worker".to_string(),
+                "Compose location cannot satisfy GPU needs yet, such as the 1 L4 GPU requested for container 'torch'".to_string(),
+            ]
+        );
     }
 
     #[test]

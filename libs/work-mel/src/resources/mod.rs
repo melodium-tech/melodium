@@ -197,9 +197,21 @@ pub fn container(
             storage,
             arch: arch.map(|arch| arch.0),
             mounts: mounts.into_iter().map(|mount| mount.0).collect(),
+            gpu: None,
         },
         pull_secret,
     )
+}
+
+/// Return `container` with dedicated GPUs, replacing those it already had.
+///
+/// The GPUs of a container add up to those of the engine and of the other containers of the request,
+/// and all must fit one machine, as `distant` tells.
+#[mel_function]
+pub fn container_with_gpu(container: Container, gpu: Gpu) -> Container {
+    let mut container = container;
+    container.0.gpu = Some(gpu.0);
+    container
 }
 
 /// Service container specification for a work request.
@@ -268,6 +280,7 @@ pub fn service_container(
             storage,
             arch: arch.map(|arch| arch.0),
             mounts: mounts.into_iter().map(|mount| mount.0).collect(),
+            gpu: None,
             env: env.map(|map| map.map).unwrap_or_default(),
             secret_env: Default::default(),
             command: command,
@@ -275,6 +288,88 @@ pub fn service_container(
         pull_secret,
         secret_env,
     )
+}
+
+/// Return `container` with dedicated GPUs, replacing those it already had.
+///
+/// The GPUs of a service container add up to those of the engine and of the other containers of the request,
+/// and all must fit one machine, as `distant` tells.
+#[mel_function]
+pub fn service_container_with_gpu(container: ServiceContainer, gpu: Gpu) -> ServiceContainer {
+    let mut container = container;
+    container.0.gpu = Some(gpu.0);
+    container
+}
+
+/// GPUs needed by the engine of a worker, or by one of its containers.
+///
+/// Given to `distant` for the engine, and to containers with `|container_with_gpu` and `|service_container_with_gpu`.
+/// GPUs are dedicated to whoever declares them, and all the GPU needs of one request must fit one machine,
+/// so they cannot name different vendors or models.
+///
+/// `ToString` and `Display` return the count followed by the vendor, the model and the minimum memory when given
+/// (e.g. `"1 GPU"`, `"2 L4 GPUs"`, `"1 nvidia L4 GPU of at least 20000 MB"`).
+#[mel_data(
+    traits (PartialEquality Serialize Deserialize Display ToString)
+)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Gpu(pub api::Gpu);
+
+impl melodium_core::executive::ToString for Gpu {
+    fn to_string(&self) -> String {
+        format!("{}", self.0)
+    }
+}
+
+impl melodium_core::executive::Display for Gpu {
+    fn display(&self, f: &mut core::fmt::Formatter<'_>) -> Result<(), core::fmt::Error> {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Return `count` GPUs of any vendor and model.
+///
+/// `count` is at least 1.
+#[mel_function]
+pub fn gpu(count: u32) -> Gpu {
+    Gpu(api::Gpu {
+        count,
+        vendor: None,
+        model: None,
+        memory: None,
+    })
+}
+
+/// Return `count` GPUs of the given model (e.g. `"L4"`, `"H100"`), compared case-insensitively.
+///
+/// `count` is at least 1.
+#[mel_function]
+pub fn gpu_model(count: u32, model: string) -> Gpu {
+    Gpu(api::Gpu {
+        count,
+        vendor: None,
+        model: Some(model),
+        memory: None,
+    })
+}
+
+/// Return `count` GPUs, of the given vendor (e.g. `"nvidia"`) and model (e.g. `"L4"`) when given, compared case-insensitively,
+/// each having at least `memory` megabytes of memory when given.
+///
+/// `count` is at least 1, and `memory` more than 0.
+#[mel_function]
+pub fn gpu_spec(
+    count: u32,
+    vendor: Option<string>,
+    model: Option<string>,
+    memory: Option<u32>,
+) -> Gpu {
+    Gpu(api::Gpu {
+        count,
+        vendor,
+        model,
+        memory,
+    })
 }
 
 /// A volume mount point that maps a named volume into a container.
