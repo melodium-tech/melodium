@@ -199,7 +199,7 @@ impl ExecutorEngine for LocalExecutorEngine {
                     let mut to_terminate = false;
 
                     {
-                        use futures::{pin_mut, FutureExt};
+                        use futures::{future::FusedFuture, pin_mut, FutureExt};
 
                         let child_stdin = child.stdin.take();
                         let child_stdout = child.stdout.take();
@@ -289,9 +289,17 @@ impl ExecutorEngine for LocalExecutorEngine {
                                 () = write_stdin => {},
                                 () = read_stdout => {},
                                 () = read_stderr => {},
-                                () = status => break,
+                                () = status => {},
                                 to_terminate = terminate => if to_terminate { break },
                                 complete => break,
+                            }
+                            // Outputs still in the pipes once the process exited are read
+                            // until their end.
+                            if status.is_terminated()
+                                && read_stdout.is_terminated()
+                                && read_stderr.is_terminated()
+                            {
+                                break;
                             }
                         }
                     }
@@ -361,7 +369,7 @@ impl ExecutorEngine for LocalExecutorEngine {
                     LocalExecutorEngine::write_secret_stdin(child.stdin.take(), secrets).await;
 
                     {
-                        use futures::{pin_mut, FutureExt};
+                        use futures::{future::FusedFuture, pin_mut, FutureExt};
 
                         let child_stdout = child.stdout.take();
                         let child_stderr = child.stderr.take();
@@ -430,9 +438,17 @@ impl ExecutorEngine for LocalExecutorEngine {
                             select! {
                                 () = read_stdout => {},
                                 () = read_stderr => {},
-                                () = status => break,
+                                () = status => {},
                                 to_terminate = terminate => if to_terminate { break },
                                 complete => break,
+                            }
+                            // Outputs still in the pipes once the process exited are read
+                            // until their end.
+                            if status.is_terminated()
+                                && read_stdout.is_terminated()
+                                && read_stderr.is_terminated()
+                            {
+                                break;
                             }
                         }
                     }
