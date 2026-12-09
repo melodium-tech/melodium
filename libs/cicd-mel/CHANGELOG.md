@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Adding `source` to `setupRunner`, `simpleStep` and their variants, the source the run of the worker builds from, as the program declares it with `work/resources/source::|source` (#178).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `cicd/artifact`: `Artifact`, `|artifact(filesystem, path, name)` for the files of a directory and `|artifact_file` for a single file, and `artifacts` on `stepOn`, `simpleStep` and their variants, pushed as run artifacts of api.melodium.tech once commands succeed, each in a track of its own, before the step finishes; an artifact that cannot be pushed only logs a warning (#155).

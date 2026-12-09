@@ -29,6 +29,7 @@ members = [
     "regex",
     "run_artifacts",
     "run_caches",
+    "run_source",
     "secret_access_cli",
     "secret_distribution",
     "secret_leaks",

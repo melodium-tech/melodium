@@ -117,6 +117,7 @@ pub async fn request_reporting(
                 group_id: Some(request.group_id),
                 parent_id: None,
                 local_exec: true,
+                source: None,
             })
             .unwrap(),
         )

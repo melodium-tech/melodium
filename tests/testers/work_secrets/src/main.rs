@@ -142,6 +142,8 @@ fn container_secrets_stored_on_api_melodium_tech_go_by_name() {
         &[("MELODIUM_SECRET_PULL_TEST_API_TOKEN", "t0ken-sentinel")],
     );
     let request = body(&server.join().unwrap());
+    // Programs that declare no source send none.
+    assert!(request.get("source").is_none(), "{}", request);
     let service = &request["service_containers"][0];
     assert_eq!(service["pull_secret"], "{}", "{}", stdout);
     assert_eq!(service["pull_secret_name"], "registry/docker");
