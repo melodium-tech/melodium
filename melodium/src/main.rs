@@ -322,8 +322,10 @@ pub fn main() {
 
     let cli = Cli::parse();
 
-    #[cfg(feature = "network")]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // aws-lc-rs negotiates the hybrid post-quantum X25519MLKEM768 key exchange first,
+    // falling back to classical groups with peers that do not offer it.
+    #[cfg(any(feature = "network", feature = "distribution"))]
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     if let Some(file) = cli.file {
         let args = Run {

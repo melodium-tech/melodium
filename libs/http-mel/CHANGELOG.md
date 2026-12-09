@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Using the aws-lc-rs crypto provider for HTTPS, instead of ring, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with servers offering it (#181).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding uploads to prepared requests (`http/upload`): data cut ahead in parts of growing sizes (`cut`, `|part_size`), each part sent with its own request and retried while kept (`parts`), giving the entity tags to complete the upload, and data of known size sent in one request (`put`) (#165).
