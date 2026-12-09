@@ -800,8 +800,14 @@ fn steps_push_artifacts_once_commands_succeed() {
         report.files.keys().collect::<Vec<_>>(),
         ["index.html", "nested/data.txt"]
     );
+    assert_eq!(report.request["evidence"], Value::Null);
     let binary = artifact(&mock, "binary").expect(&stdout);
     assert_eq!(binary.files.keys().collect::<Vec<_>>(), ["tool"]);
+    assert_eq!(binary.request["evidence"], Value::Null);
+    // Evidence is a file of its own, of the kind given.
+    let tests = artifact(&mock, "tests").expect(&stdout);
+    assert_eq!(tests.files.keys().collect::<Vec<_>>(), ["tests.xml"]);
+    assert_eq!(tests.request["evidence"], json!("test_report"));
     assert_no_credentials(&output);
 
     // Failing commands push nothing.
@@ -815,7 +821,7 @@ fn steps_push_artifacts_once_commands_succeed() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_contains(&stdout, "step: finished");
     assert!(!stdout.contains("step: success"), "{}", stdout);
-    assert_eq!(mock.state.lock().unwrap().artifacts.len(), 2);
+    assert_eq!(mock.state.lock().unwrap().artifacts.len(), 3);
 
     // Outside api.melodium.tech, the step succeeds, only warning.
     let local = volume("step_local", &[]);

@@ -9,6 +9,8 @@ use melodium_macro::{mel_data, mel_function, mel_treatment};
 /// (see `work/artifact`).
 ///
 /// It is a directory, its files kept at their paths in it, or a single file when `file`.
+/// With an `evidence` kind, it is a single file kept as evidence about the software the run
+/// builds (see `work/artifact::pushEvidence`).
 #[mel_data(
     traits (PartialEquality Serialize Deserialize Display ToString)
 )]
@@ -18,13 +20,20 @@ pub struct Artifact {
     pub path: String,
     pub name: String,
     pub file: bool,
+    /// Kind of evidence, none for an ordinary artifact.
+    #[serde(default)]
+    pub evidence: Option<String>,
 }
 
 impl ToString for Artifact {
     fn to_string(&self) -> String {
-        match &self.filesystem {
+        let place = match &self.filesystem {
             Some(filesystem) => format!("{} ({filesystem}:{})", self.name, self.path),
             None => format!("{} ({})", self.name, self.path),
+        };
+        match &self.evidence {
+            Some(evidence) => format!("{place}, {evidence} evidence"),
+            None => place,
         }
     }
 }
@@ -47,6 +56,7 @@ pub fn artifact(filesystem: Option<string>, path: string, name: string) -> Artif
         path,
         name,
         file: false,
+        evidence: None,
     }
 }
 
@@ -59,19 +69,44 @@ pub fn artifact_file(filesystem: Option<string>, path: string, name: string) -> 
         path,
         name,
         file: true,
+        evidence: None,
+    }
+}
+
+/// Return an artifact of the file at `path` of the volume `filesystem`, under `name`, kept as
+/// evidence of `kind` about the software the run builds.
+///
+/// `kind` is one of `sbom` (CycloneDX or SPDX JSON, checked by api.melodium.tech),
+/// `vulnerability_report`, `test_report`, `license_report` and `other`. Evidence is always
+/// locked, kept at least as long as the compliance records of the run, and listed in the
+/// provenance api.melodium.tech signs for the run (see `work/artifact::pushEvidence`). Like
+/// `|artifact_file`, its stable address gives the file itself.
+///
+/// Steps push it once their commands succeed, as other artifacts, so a program can keep as
+/// evidence the reports its own tools produce, such as test reports or an SBOM from
+/// `cargo cyclonedx`.
+#[mel_function]
+pub fn evidence(filesystem: Option<string>, path: string, name: string, kind: string) -> Artifact {
+    Artifact {
+        filesystem,
+        path,
+        name,
+        file: true,
+        evidence: Some(kind),
     }
 }
 
 /// Give the parts of an artifact.
 ///
-/// `filesystem`, `path`, `name` and `file` are those of the artifact received through
-/// `artifact`.
+/// `filesystem`, `path`, `name`, `file` and `evidence` are those of the artifact received
+/// through `artifact`.
 #[mel_treatment(
     input artifact Block<Artifact>
     output filesystem Block<Option<string>>
     output path Block<string>
     output name Block<string>
     output file Block<bool>
+    output evidence Block<Option<string>>
 )]
 pub async fn unpack() {
     if let Ok(artifact) = artifact.recv_one_as::<std::sync::Arc<Artifact>>().await {
@@ -86,5 +121,13 @@ pub async fn unpack() {
         let _ = path.send_one(artifact.path.clone().into()).await;
         let _ = name.send_one(artifact.name.clone().into()).await;
         let _ = file.send_one(artifact.file.into()).await;
+        let _ = evidence
+            .send_one(Value::Option(
+                artifact
+                    .evidence
+                    .clone()
+                    .map(|kind| Box::new(Value::String(kind))),
+            ))
+            .await;
     }
 }
