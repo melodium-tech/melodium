@@ -1,0 +1,105 @@
+#!/usr/bin/env melodium
+#! name = process_distributed_output
+#! version = 0.11.1
+#! require = std:0.11.1 work:0.11.1 distrib:0.11.1 process:0.11.1 fs:0.11.1 net:0.11.1
+
+use std/engine/util::startup
+use std/flow::emit
+use std/flow::stream
+use std/flow::trigger
+use std/flow::waitBlock
+use std/flow::close
+use std/conv::toString
+use std/ops/option::unwrap
+use std/data/map::|map
+use std/data/map::|entry
+use net/ip::|localhost_ipv4
+use net/ip::|from_ipv4
+use work/access::Access
+use work/access::|new_access
+use fs/local::writeLocal
+use fs/local::writeTextLocal
+use process/command::|command
+use process/local::spawnOnce
+use distrib::DistributionEngine
+use distrib::start
+use distrib::stop
+use distrib::distribute
+use distrib::sendBlock
+use distrib::recvBlock
+use distrib::recvStream
+
+// Runs `program` with `arguments` on the engine started by `melodium dist`, through its local
+// executor, and writes what comes back: the standard output in `output.log`, the standard error
+// output in `errors.log`, and the exit code in `exit.log`.
+treatment main(
+    const distrib_port: u16,
+    var remote_key: Secret<string> = "env:MELODIUM_SECRET_DIST_REMOTE_KEY",
+    var self_key: Secret<string> = "env:MELODIUM_SECRET_DIST_SELF_KEY",
+    const program: string,
+    const arguments: Vec<string>
+)
+  model distributor: DistributionEngine(treatment="process_distributed_output::runCommand", version="0.11.1")
+{
+    startup()
+    emitAccess: emit<Access>(value=|new_access([|from_ipv4(|localhost_ipv4())], distrib_port, remote_key, self_key))
+    distribStart: start[distributor=distributor](params=|map([
+        |entry<string>("program", program),
+        |entry<Vec<string>>("arguments", arguments)
+    ]))
+    startup.trigger -> emitAccess.trigger,emit -> distribStart.access
+
+    streamFailure: stream<string>()
+    writeFailure: writeTextLocal(path="failure.log")
+    distribStart.error -> streamFailure.block,stream -> writeFailure.text
+
+    dist: distribute[distributor=distributor]()
+    distribStart.ready -> dist.trigger
+
+    sendLaunch: sendBlock<void>[distributor=distributor](name="launch")
+    dist.distribution_id -> sendLaunch.distribution_id
+    distribStart.ready -> sendLaunch.data
+
+    recvOutput: recvStream<byte>[distributor=distributor](name="output")
+    recvErrors: recvStream<byte>[distributor=distributor](name="errors")
+    recvExit: recvBlock<Option<i32>>[distributor=distributor](name="exit")
+    dist.distribution_id -> recvOutput.distribution_id
+    dist.distribution_id -> recvErrors.distribution_id
+    dist.distribution_id -> recvExit.distribution_id
+
+    writeOutput: writeLocal(path="output.log")
+    recvOutput.data -> writeOutput.data
+    writeErrors: writeLocal(path="errors.log")
+    recvErrors.data -> writeErrors.data
+
+    streamExit: stream<Option<i32>>()
+    unwrapExit: unwrap<i32>()
+    exitToString: toString<i32>()
+    writeExit: writeTextLocal(path="exit.log")
+    recvExit.data -> streamExit.block,stream -> unwrapExit.option,value -> exitToString.value,into -> writeExit.text
+
+    // The distribution stops once the output ended and the exit code came back.
+    outputEnd: trigger<byte>()
+    bothEnded: waitBlock<void>()
+    distribStop: stop[distributor=distributor]()
+    recvOutput.data -> outputEnd.stream,end -> bothEnded.a
+    writeExit.finished -> bothEnded.b
+    bothEnded.awaited -> distribStop.trigger
+}
+
+// Executed by the distant engine.
+treatment runCommand(program: string, arguments: Vec<string>)
+  input  launch: Block<void>
+  output output: Stream<byte>
+  output errors: Stream<byte>
+  output exit:   Block<Option<i32>>
+{
+    spawn: spawnOnce(command=|command(program, arguments))
+    closeStdin: close<byte>()
+
+    Self.launch -> spawn.launch
+    Self.launch -> closeStdin.trigger,closed -> spawn.stdin
+    spawn.stdout -> Self.output
+    spawn.stderr -> Self.errors
+    spawn.exit -> Self.exit
+}

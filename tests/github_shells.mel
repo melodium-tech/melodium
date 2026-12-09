@@ -1,0 +1,60 @@
+#!/usr/bin/env melodium
+#! name = github_shells
+#! version = 0.11.1
+#! require = std:0.11.1 cicd:0.11.1 process:0.11.1 fs:0.11.1
+
+use std/engine/util::startup
+use std/flow::emit
+use std/flow::stream
+use std/conv::toString
+use std/ops::|condition
+use std/ops::|equal
+use std/ops/option::|wrap
+use std/ops/option::unwrap as unwrapStream
+use std/ops/option/block::unwrap
+use fs/local::writeLocal
+use fs/local::writeTextLocal
+use process/exec::Executor
+use process/exec::spawn
+use process/environment::Environment
+use process/local::|local_executor
+use cicd/services/github::githubCommand
+
+// Runs `script` as a GitHub Actions `run` step does, with `shell`, or the default shell of the
+// system when `shell` is empty, and writes its standard output in `github_shell_output.log`
+// its standard error output in `github_shell_errors.log`, and its exit code in
+// `github_shell_exit.log`.
+treatment main(const shell: string = "", const script: string)
+{
+    startup()
+
+    emitShell: emit<Option<string>>(value=|condition<Option<string>>(|equal<string>(shell, ""), _, |wrap<string>(shell)))
+    emitScript: emit<string>(value=script)
+    githubCommand()
+    startup.trigger -> emitShell.trigger,emit -> githubCommand.shell
+    startup.trigger -> emitScript.trigger,emit -> githubCommand.run
+
+    emitExecutor: emit<Option<Executor>>(value=|local_executor())
+    unwrapExecutor: unwrap<Executor>()
+    emitEnvironment: emit<Option<Environment>>(value=_)
+    spawn()
+    startup.trigger -> emitExecutor.trigger,emit -> unwrapExecutor.option,value -> spawn.executor
+    startup.trigger -> emitEnvironment.trigger,emit -> spawn.environment
+    githubCommand.command -> spawn.commands
+
+    writeOutput: writeLocal(path="github_shell_output.log")
+    spawn.stdout -> writeOutput.data
+
+    // Shells such as `bash -x` write on the standard error output, which is read until its end.
+    writeErrors: writeLocal(path="github_shell_errors.log")
+    spawn.stderr -> writeErrors.data
+
+    unwrapExit: unwrapStream<i32>()
+    exitToString: toString<i32>()
+    writeExit: writeTextLocal(path="github_shell_exit.log")
+    spawn.exit -> unwrapExit.option,value -> exitToString.value,into -> writeExit.text
+
+    streamError: stream<string>()
+    writeError: writeTextLocal(path="github_shell_error.log")
+    spawn.error -> streamError.block,stream -> writeError.text
+}

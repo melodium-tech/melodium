@@ -9,6 +9,7 @@ use std/flow::releaseBlock
 use std/flow::close
 use std/flow::check
 use std/data/map::|map
+use std/data/map::|entry
 use std/engine/util::startup
 use net/ip::|localhost_ipv4
 use net/ip::|from_ipv4
@@ -25,13 +26,27 @@ use process/local::spawnOnce
 // engine must survive past that window as long as real work is progressing; only a
 // truly silent/stalled connection should ever be torn down by the watchdog. If the
 // watchdog fires on a healthy-but-slow run, `reply.log` never gets written and the
-// process hangs or exits without the expected reply.
-treatment main(const distrib_port: u16, var remote_key: Secret<string> = "env:MELODIUM_SECRET_DIST_REMOTE_KEY", var self_key: Secret<string> = "env:MELODIUM_SECRET_DIST_SELF_KEY", const message: string = "Pingouin")
+// process hangs or exits without the expected reply. The reply is only released once the slow
+// command completed, so a command that cannot run makes the test fail too.
+//
+// The slow command is `program` with `arguments`, `sleep 8` by default; on Windows the harness
+// gives `powershell -NoProfile -Command "Start-Sleep -Seconds 8"`.
+treatment main(
+    const distrib_port: u16,
+    var remote_key: Secret<string> = "env:MELODIUM_SECRET_DIST_REMOTE_KEY",
+    var self_key: Secret<string> = "env:MELODIUM_SECRET_DIST_SELF_KEY",
+    const message: string = "Pingouin",
+    const program: string = "sleep",
+    const arguments: Vec<string> = ["8"]
+)
   model distributor: DistributionEngine(treatment="process_distributed_slow::slowEcho", version="0.11.1")
 {
     startup()
     emitAccess: emit<Access>(value=|new_access([|from_ipv4(|localhost_ipv4())], distrib_port, remote_key, self_key))
-    start[distributor=distributor](params=|map([]))
+    start[distributor=distributor](params=|map([
+        |entry<string>("program", program),
+        |entry<Vec<string>>("arguments", arguments)
+    ]))
     stop[distributor=distributor]()
     distributedEcho[distributor=distributor](message=message)
     startup.trigger -> emitAccess.trigger,emit -> start.access
@@ -52,11 +67,11 @@ treatment main(const distrib_port: u16, var remote_key: Secret<string> = "env:ME
     distributedEcho.reply -> streamReply.block,stream -> writeReply.text,finished -> stop.trigger
 }
 
-treatment slowEcho()
+treatment slowEcho(program: string, arguments: Vec<string>)
   input data: Block<string>
   output data: Block<string>
 {
-    delay: spawnOnce(command=|command("sleep", ["8"]))
+    delay: spawnOnce(command=|command(program, arguments))
     closeStdin: close<byte>()
     checkData: check<string>()
 
@@ -64,7 +79,7 @@ treatment slowEcho()
     checkData.check -> closeStdin.trigger,closed -> delay.stdin
 
     releaseReply: releaseBlock<string>()
-    delay.finished -> releaseReply.leverage
+    delay.completed -> releaseReply.leverage
     Self.data -> releaseReply.data,released -> Self.data
 }
 
