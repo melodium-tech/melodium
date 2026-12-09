@@ -2,7 +2,8 @@
 //!
 //! Without `shell`, `githubCommand` runs scripts with `pwsh`, or with Windows PowerShell when
 //! `pwsh` isn't in `PATH`, as on Windows Server. The program runs here with a `PATH` holding no
-//! `pwsh.exe`.
+//! `pwsh.exe`. PowerShell scripts give their exit code, or else the one of the last program they
+//! ran.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -20,6 +21,7 @@ fn main() {
     }
     cases(&[
         ("default_shell_without_pwsh", default_shell_without_pwsh),
+        ("last_program_exit_code", last_program_exit_code),
         ("cmd_shell", cmd_shell),
     ])
 }
@@ -65,6 +67,17 @@ fn default_shell_without_pwsh() {
     );
     assert_eq!(output, "10");
     assert_eq!(exit, "5");
+}
+
+/// Without `exit`, a PowerShell script gives the exit code of the last program it ran.
+fn last_program_exit_code() {
+    let (output, exit) = run(
+        "powershell",
+        "Write-Output Pingouin\r\ncmd /c exit 7\r\n",
+        None,
+    );
+    assert_eq!(output, "Pingouin");
+    assert_eq!(exit, "7");
 }
 
 fn cmd_shell() {

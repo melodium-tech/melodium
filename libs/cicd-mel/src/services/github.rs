@@ -163,7 +163,8 @@ pub async fn github_string_eval(assume: bool, local_context: Json) {
 /// When `shell` is `None`, the platform default is used: `bash` on Unix, `pwsh` on Windows,
 /// or Windows PowerShell (`powershell`) when `pwsh` isn't in `PATH`, as on Windows Server.
 /// Scripts run by Windows PowerShell start with a UTF-8 byte order mark, without which it
-/// reads them in the ANSI code page of the system.
+/// reads them in the ANSI code page of the system. PowerShell scripts exit with the exit code
+/// they give, or else the one of the last program they ran, as on GitHub.
 /// Nothing is emitted if the shell name is unrecognised or if the script file cannot be written.
 ///
 /// ```mermaid
@@ -215,16 +216,7 @@ pub async fn github_command() {
                 let file_name = format!("{run_hash}.ps1");
                 file_path.push(&file_name);
 
-                Some(Command {
-                    command: "pwsh".into(),
-                    arguments: vec![
-                        "-command".into(),
-                        format!(
-                            ". '{file_path}'",
-                            file_path = file_path.to_string_lossy().to_string()
-                        ),
-                    ],
-                })
+                Some(powershell_command("pwsh", &file_path))
             }
             Some("python") => {
                 let file_name = format!("{run_hash}.py");
@@ -267,16 +259,7 @@ pub async fn github_command() {
                 file_path.push(&file_name);
                 byte_order_mark = true;
 
-                Some(Command {
-                    command: "powershell".into(),
-                    arguments: vec![
-                        "-command".into(),
-                        format!(
-                            ". '{file_path}'",
-                            file_path = file_path.to_string_lossy().to_string()
-                        ),
-                    ],
-                })
+                Some(powershell_command("powershell", &file_path))
             }
             #[cfg(target_family = "unix")]
             None => {
@@ -298,16 +281,10 @@ pub async fn github_command() {
                     .is_some_and(|paths| found_in_paths("pwsh.exe", &paths));
                 byte_order_mark = !pwsh;
 
-                Some(Command {
-                    command: if pwsh { "pwsh" } else { "powershell" }.into(),
-                    arguments: vec![
-                        "-command".into(),
-                        format!(
-                            ". '{file_path}'",
-                            file_path = file_path.to_string_lossy().to_string()
-                        ),
-                    ],
-                })
+                Some(powershell_command(
+                    if pwsh { "pwsh" } else { "powershell" },
+                    &file_path,
+                ))
             }
             _ => None,
         };
@@ -324,6 +301,24 @@ pub async fn github_command() {
                     .await;
             }
         }
+    }
+}
+
+/// Command running the PowerShell `script` with `shell` (`pwsh` or `powershell`), as GitHub
+/// Actions does.
+///
+/// With `-command`, PowerShell exits with 0 or 1 following the success of the last command, so
+/// the exit code the script gives, or the one of the last program it ran, is given explicitly.
+fn powershell_command(shell: &str, script: &std::path::Path) -> Command {
+    Command {
+        command: shell.into(),
+        arguments: vec![
+            "-command".into(),
+            format!(
+                ". '{script}'; if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) {{ exit $LASTEXITCODE }}",
+                script = script.to_string_lossy()
+            ),
+        ],
     }
 }
 
@@ -753,7 +748,21 @@ impl<'a> Replacer for &VarReplacer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::found_in_paths;
+    use super::{found_in_paths, powershell_command};
+
+    #[test]
+    fn powershell_scripts_give_their_exit_code() {
+        let command = powershell_command("powershell", std::path::Path::new("C:\\Temp\\a.ps1"));
+        assert_eq!(command.command, "powershell");
+        assert_eq!(
+            command.arguments,
+            vec![
+                "-command".to_string(),
+                r#". 'C:\Temp\a.ps1'; if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }"#
+                    .to_string()
+            ]
+        );
+    }
 
     #[test]
     fn programs_are_found_in_paths() {
