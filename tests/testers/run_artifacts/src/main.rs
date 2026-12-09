@@ -22,6 +22,7 @@ const FILE_SCRIPT: &str = include_str!("../../../run_artifacts_file.mel");
 const FETCH_SCRIPT: &str = include_str!("../../../run_artifacts_fetch.mel");
 const STEP_SCRIPT: &str = include_str!("../../../run_artifacts_step.mel");
 const EVIDENCE_SCRIPT: &str = include_str!("../../../run_artifacts_evidence.mel");
+const SBOM_SCRIPT: &str = include_str!("../../../run_artifacts_sbom.mel");
 
 const RUN_ID: &str = "15515515-0155-0155-0155-155155155155";
 const RUN_TOKEN: &str = "cad_v_run-artifacts-run-token";
@@ -913,6 +914,121 @@ fn files_are_pushed_as_evidence() {
     let _ = std::fs::remove_dir_all(&pushed);
 }
 
+/// Content of the file `path` of the complete artifact `name`.
+fn artifact_content(mock: &Mock, name: &str, path: &str) -> Vec<u8> {
+    let pushed = artifact(mock, name).unwrap_or_else(|| panic!("no artifact {name}"));
+    mock.state.lock().unwrap().objects[&pushed.files[path].object].clone()
+}
+
+/// An ordinary step makes the SBOM of what a program built, with Trivy, and pushes it as `sbom`
+/// evidence. The runner is `melodium dist` on this machine, giving the volume `data` to its
+/// local executor, which finds `trivy` in `PATH`.
+#[cfg(unix)]
+fn steps_push_sboms_they_make_as_evidence() {
+    if Command::new("trivy").arg("--version").output().is_err() {
+        println!("trivy is not installed, SBOMs not tested");
+        return;
+    }
+    let script = temp_file("run_artifacts", "sbom.mel", SBOM_SCRIPT);
+    let mock = api_server();
+    let volume = volume(
+        "sbom",
+        &[("app/requirements.txt", b"Django==2.2.0\n".to_vec())],
+    );
+    // Empty, to see what Trivy keeps there.
+    let cache = temp_path("run_artifacts", "sbom_cache");
+    let _ = std::fs::remove_dir_all(&cache);
+    std::fs::create_dir_all(&cache).unwrap();
+
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+        .to_string();
+    let runner_log = temp_path("run_artifacts", "sbom_runner.log");
+    let group = "35435435-0354-0354-0354-354354354354";
+    let (recv_key, send_key) = (
+        "2f6e2a2e-6b4b-5a2e-9b3e-2f6a2e6b4b5a",
+        "5a2e6b4b-2f6e-2a2e-9b3e-6b4b5a2e2f6a",
+    );
+    let mut runner = melodium()
+        .args(["dist", "--localhost", "--port", &port, "--wait", "60"])
+        .args(["--duration", "600"])
+        .env("MELODIUM_GROUP_ID", group)
+        .env("MELODIUM_DIST_RECV_KEY", recv_key)
+        .env("MELODIUM_DIST_SEND_KEY", send_key)
+        .env("MELODIUM_API_URL", &mock.address)
+        .env("MELODIUM_API_TOKEN", RUN_TOKEN)
+        .env("MELODIUM_RUN_ID", RUN_ID)
+        .env("MELODIUM_RUN_VOLUMES", "data")
+        .env("MELODIUM_RUN_VOLUME_data", &volume)
+        .stdout(std::fs::File::create(&runner_log).unwrap())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Listening once it takes connections.
+    let started = std::time::Instant::now();
+    while TcpStream::connect(format!("127.0.0.1:{port}")).is_err() {
+        assert!(started.elapsed().as_secs() < 30, "runner not listening");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let output = melodium()
+        .arg(&script)
+        .args(["--port", &port, "--name", "app-sbom"])
+        .args(["--source", volume.join("site/app").to_str().unwrap()])
+        .args(["--output", volume.join("sbom.cdx.json").to_str().unwrap()])
+        .args(["--cache_dir", cache.to_str().unwrap()])
+        .env("MELODIUM_GROUP_ID", group)
+        .env("MELODIUM_SECRET_DIST_REMOTE_KEY", recv_key)
+        .env("MELODIUM_SECRET_DIST_SELF_KEY", send_key)
+        .env_remove("MELODIUM_API_URL")
+        .env_remove("MELODIUM_API_TOKEN")
+        .env_remove("MELODIUM_RUN_ID")
+        .output()
+        .unwrap();
+    let _ = runner.kill();
+    let _ = runner.wait();
+    // What the runner logged too, such as artifacts not pushed.
+    let stdout = format!(
+        "{}\nrunner:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        std::fs::read_to_string(&runner_log).unwrap_or_default()
+    );
+
+    assert_contains(&stdout, "sbom: success");
+    assert_contains(&stdout, "sbom: finished");
+    assert!(!stdout.contains("not pushed"), "{}", stdout);
+    let pushed = artifact(&mock, "app-sbom").expect(&stdout);
+    assert_eq!(pushed.request["evidence"], json!("sbom"));
+    assert_eq!(pushed.files.keys().collect::<Vec<_>>(), ["sbom.cdx.json"]);
+    let sbom: Value =
+        serde_json::from_slice(&artifact_content(&mock, "app-sbom", "sbom.cdx.json")).unwrap();
+    assert_eq!(sbom["bomFormat"], json!("CycloneDX"), "{}", sbom);
+    assert!(sbom["specVersion"].is_string(), "{}", sbom);
+    assert!(
+        sbom["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|component| component["name"] == "Django" && component["version"] == "2.2.0"),
+        "{}",
+        sbom
+    );
+    // `--format cyclonedx` scans for no vulnerability, so no database was downloaded.
+    assert!(
+        sbom["vulnerabilities"]
+            .as_array()
+            .map_or(true, |vulnerabilities| vulnerabilities.is_empty()),
+        "{}",
+        sbom
+    );
+    assert!(!cache.join("db").exists());
+
+    let _ = std::fs::remove_dir_all(&volume);
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
 pub fn run_cases() -> ! {
     let mut cases: Vec<(&str, fn())> = Vec::new();
     cases.push((
@@ -941,6 +1057,12 @@ pub fn run_cases() -> ! {
     cases.push((
         "steps_push_artifacts_once_commands_succeed",
         steps_push_artifacts_once_commands_succeed,
+    ));
+    // The runner runs `trivy` on its local executor.
+    #[cfg(unix)]
+    cases.push((
+        "steps_push_sboms_they_make_as_evidence",
+        steps_push_sboms_they_make_as_evidence,
     ));
     tester::cases(&cases)
 }
