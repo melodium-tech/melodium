@@ -3,6 +3,9 @@
 
 ## [Unreleased]
 
+- Running scripts of GitHub Actions steps without `shell` with Windows PowerShell (`powershell`) on Windows when `pwsh` isn't in `PATH`, as on Windows Server, and giving the scripts Windows PowerShell runs a UTF-8 byte order mark, without which it reads them in the ANSI code page (#172).
+- Running scripts of GitHub Actions steps with `shell: cmd`, called with a wrong file name and quoting (#172).
+
 - Adding `|evidence(filesystem, path, name, kind)` to `cicd/artifact`: a file of a step pushed as evidence of `kind` (`sbom`, `vulnerability_report`, `test_report`, `license_report`, `other`) once commands succeed, usable in the `artifacts` of `stepOn`, `simpleStep` and their variants, so programs keep as evidence the reports their own tools produce, such as test reports or an SBOM from `cargo cyclonedx`. `Artifact` gains `evidence`, and `unpack` gives it (#176).
 - Adding `source` to `setupRunner`, `simpleStep` and their variants, the source the run of the worker builds from, as the program declares it with `work/resources/source::|source` (#178).
 

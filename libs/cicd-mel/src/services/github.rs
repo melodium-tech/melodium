@@ -160,7 +160,10 @@ pub async fn github_string_eval(assume: bool, local_context: Json) {
 /// temporary file and emits a `Command` value ready to be passed to an executor.
 ///
 /// Supported `shell` values: `"bash"`, `"sh"`, `"pwsh"`, `"powershell"`, `"python"`, `"cmd"`.
-/// When `shell` is `None`, the platform default is used (`bash` on Unix, `pwsh` on Windows).
+/// When `shell` is `None`, the platform default is used: `bash` on Unix, `pwsh` on Windows,
+/// or Windows PowerShell (`powershell`) when `pwsh` isn't in `PATH`, as on Windows Server.
+/// Scripts run by Windows PowerShell start with a UTF-8 byte order mark, without which it
+/// reads them in the ANSI code page of the system.
 /// Nothing is emitted if the shell name is unrecognised or if the script file cannot be written.
 ///
 /// ```mermaid
@@ -188,6 +191,9 @@ pub async fn github_command() {
         let mut hasher = std::hash::DefaultHasher::new();
         run.hash(&mut hasher);
         let run_hash = format!("{:x}", core::hash::Hasher::finish(&hasher));
+
+        // Windows PowerShell reads scripts without byte order mark in the ANSI code page.
+        let mut byte_order_mark = false;
 
         let github_command = match shell.as_ref().map(|s| s.as_str()) {
             Some("bash") => {
@@ -242,24 +248,24 @@ pub async fn github_command() {
                 let file_name = format!("{run_hash}.cmd");
                 file_path.push(&file_name);
 
+                // Arguments are quoted with backslash escapes that `cmd` doesn't know, so the
+                // script path is an argument of its own, quoted only if it holds spaces.
                 Some(Command {
                     command: std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into()),
                     arguments: vec![
                         "/D".into(),
                         "/E:ON".into(),
                         "/V:OFF".into(),
-                        "/S".into(),
                         "/C".into(),
-                        format!(
-                            r#"CALL "{file_path}.cmd""#,
-                            file_path = file_path.to_string_lossy().to_string()
-                        ),
+                        "CALL".into(),
+                        file_path.to_string_lossy().to_string(),
                     ],
                 })
             }
             Some("powershell") => {
                 let file_name = format!("{run_hash}.ps1");
                 file_path.push(&file_name);
+                byte_order_mark = true;
 
                 Some(Command {
                     command: "powershell".into(),
@@ -287,8 +293,13 @@ pub async fn github_command() {
                 let file_name = format!("{run_hash}.ps1");
                 file_path.push(&file_name);
 
+                // Windows Server ships only Windows PowerShell, without `pwsh`.
+                let pwsh = std::env::var_os("PATH")
+                    .is_some_and(|paths| found_in_paths("pwsh.exe", &paths));
+                byte_order_mark = !pwsh;
+
                 Some(Command {
-                    command: "pwsh".into(),
+                    command: if pwsh { "pwsh" } else { "powershell" }.into(),
                     arguments: vec![
                         "-command".into(),
                         format!(
@@ -302,13 +313,26 @@ pub async fn github_command() {
         };
 
         if let Some(github_command) = github_command {
-            if let Ok(_) = std::fs::write(&file_path, run.as_bytes()) {
+            let script = if byte_order_mark {
+                format!("\u{feff}{run}")
+            } else {
+                run
+            };
+            if let Ok(_) = std::fs::write(&file_path, script.as_bytes()) {
                 let _ = command
                     .send_one(Value::Data(Arc::new(github_command)))
                     .await;
             }
         }
     }
+}
+
+/// Whether a file named `program` is in one of the directories of `paths`, given as the
+/// `PATH` environment variable is.
+#[cfg_attr(not(target_family = "windows"), allow(dead_code))]
+fn found_in_paths(program: &str, paths: &std::ffi::OsStr) -> bool {
+    std::env::split_paths(paths)
+        .any(|directory| !directory.as_os_str().is_empty() && directory.join(program).is_file())
 }
 
 /// Collect GitHub Actions environment variables for a workflow step.
@@ -724,5 +748,35 @@ impl<'a> Replacer for &VarReplacer<'a> {
     fn replace_append(&mut self, caps: &Captures<'_>, dst: &mut String) {
         let eval = eval_js(&self.js_engine, &self.local_context, &caps[1]);
         dst.push_str(eval.as_str());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::found_in_paths;
+
+    #[test]
+    fn programs_are_found_in_paths() {
+        let base = std::env::temp_dir().join(format!(
+            "melodium_cicd_found_in_paths_{}",
+            std::process::id()
+        ));
+        let without = base.join("without");
+        let with = base.join("with");
+        std::fs::create_dir_all(&without).unwrap();
+        std::fs::create_dir_all(with.join("pwsh.exe.d")).unwrap();
+        std::fs::write(with.join("pwsh.exe"), b"").unwrap();
+
+        let paths = std::env::join_paths([&without, &with]).unwrap();
+        assert!(found_in_paths("pwsh.exe", &paths));
+        assert!(!found_in_paths("pwsh", &paths));
+        // Directories are not programs.
+        assert!(!found_in_paths("pwsh.exe.d", &paths));
+
+        let paths = std::env::join_paths([&without]).unwrap();
+        assert!(!found_in_paths("pwsh.exe", &paths));
+        assert!(!found_in_paths("pwsh.exe", std::ffi::OsStr::new("")));
+
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }
