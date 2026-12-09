@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Using the aws-lc-rs crypto provider for TLS connections to databases, instead of ring, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with servers offering it (#181).
+
 ## [v0.11.0] (2026-10-15)
 
 - Moving to sqlx 0.9 with its smol runtime, instead of async-std, which is discontinued (#104).
