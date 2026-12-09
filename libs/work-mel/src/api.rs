@@ -39,6 +39,45 @@ pub struct Request {
     pub parent_id: Option<Uuid>,
     #[serde(default)]
     pub local_exec: bool,
+    /// The source the run builds from, as the program declares it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+}
+
+/// The source a run builds from: a repository, a revision, a reference and a path in it, and who
+/// says so.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    /// Where the repository is, as its clone URL or its project path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// The commit, or whatever identifies the content exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    /// The branch or tag the revision was taken from (`refs/heads/main`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The program's path in the repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub origin: SourceOrigin,
+}
+
+/// Who says what the source of a run is. Run requests only ever claim `program`; the platform
+/// records the other origins itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceOrigin {
+    /// A verified trigger (a webhook, an API call, a schedule) the platform received.
+    Trigger,
+    /// The version of a job the platform hosts.
+    JobVersion,
+    /// The program itself, as declared in its run request.
+    #[default]
+    Program,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -406,7 +445,34 @@ mod tests {
             group_id: None,
             parent_id: None,
             local_exec: false,
+            source: None,
         }
+    }
+
+    #[test]
+    fn source_serialization() {
+        let mut request = request();
+        let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("source").is_none());
+
+        request.source = Some(Source {
+            repository: Some("https://gitlab.com/melodium/melodium.git".to_string()),
+            revision: Some("1f316f6c".to_string()),
+            reference: None,
+            path: None,
+            origin: SourceOrigin::Program,
+        });
+        let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(
+            json["source"],
+            serde_json::json!({
+                "repository": "https://gitlab.com/melodium/melodium.git",
+                "revision": "1f316f6c",
+                "origin": "program"
+            })
+        );
+        let unknown: Source = serde_json::from_str(r#"{"origin": "satellite"}"#).unwrap();
+        assert_eq!(unknown.origin, SourceOrigin::Unknown);
     }
 
     #[test]

@@ -1445,21 +1445,11 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
 }
 
 fn acceptor(
-    mut certificate_chain: &[u8],
-    mut key: &[u8],
+    certificate_chain: &[u8],
+    key: &[u8],
 ) -> Result<TlsAcceptor, Box<dyn std::error::Error>> {
-    let certs = rustls_pemfile::certs(&mut certificate_chain)
-        .filter_map(|res| res.ok())
-        .collect();
-    let key = rustls_pemfile::pkcs8_private_keys(&mut key)
-        .next()
-        .ok_or("no PKCS8 private key found")??;
-
-    Ok(TlsAcceptor::from(Arc::new(
-        futures_rustls::rustls::ServerConfig::builder_with_protocol_versions(&[
-            &futures_rustls::rustls::version::TLS13,
-        ])
-        .with_no_client_auth()
-        .with_single_cert(certs, futures_rustls::pki_types::PrivateKeyDer::Pkcs8(key))?,
-    )))
+    Ok(TlsAcceptor::from(Arc::new(crate::tls::server_config(
+        certificate_chain,
+        key,
+    )?)))
 }

@@ -3,6 +3,7 @@ use crate::api;
 #[cfg(feature = "real")]
 use crate::http;
 use crate::resources::arch::*;
+use crate::resources::source::*;
 use crate::resources::system::*;
 use crate::resources::*;
 use core::time::Duration;
@@ -376,10 +377,16 @@ impl DistantEngine {
 /// - `service_containers`: list of containers to instanciate alongside Mélodium engine as services;
 /// - `volumes`: list of filesystem volumes that can be shared between the Mélodium engine and containers.
 ///
+/// - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), none if not declared.
+///
 /// Every need except `tags` is a requirement: the worker is spawned satisfying it, or the request fails with a message naming the need.
 /// An operating system and a machine image cannot be requested together, and when both `system` and `arch` are given the image or system must exist for that architecture.
 ///
 /// Tags are hints: they are never a requirement and never a reason to refuse a run. Whatever spawns the worker may use them, for example by copying them to the resources it creates.
+///
+/// ## Source
+///
+/// The program knows what it checked out, so it declares the source with the request. api.melodium.tech records it on the run of the worker, as the claim of the program (the `program` origin), and in the provenance it signs for the run. Runs started by the worker need nothing: a run inherits the source of its root run when that one has one, a claim that differs being kept next to it and flagged. Runs launched by jobs will get their source from their trigger instead, recorded by the platform.
 ///
 /// ## Secrets of containers
 ///
@@ -452,6 +459,7 @@ impl DistantEngine {
     output errors Stream<string>
     secrets_access
     default system none
+    default source none
 )]
 pub async fn distant(
     max_duration: u32,
@@ -465,6 +473,7 @@ pub async fn distant(
     containers: Vec<Container>,
     service_containers: Vec<ServiceContainer>,
     tags: Vec<string>,
+    source: Option<Source>,
 ) {
     let model = DistantEngineModel::into(distant_engine);
     let distant = model.inner();
@@ -553,6 +562,7 @@ pub async fn distant(
         parent_id: Some(melodium_engine::execution_run_id().clone()),
         tags: tags,
         local_exec: false,
+        source: source.map(|source| source.0.clone()),
     };
 
     if let Ok(_) = trigger.recv_one().await {

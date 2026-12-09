@@ -184,7 +184,8 @@ pub fn zos_version(version: string) -> System {
 /// Return one exact machine image.
 ///
 /// `name` is the name of the image the worker boots from. It is the name of an image alias defined for the organization,
-/// or a provider reference prefixed by the provider (`"scaleway:..."`, `"aws:..."`, `"gcp:..."`, `"azure:..."`, `"oci:..."`).
+/// or a provider reference prefixed by the provider's name or short name (`"scaleway:..."` or `"scw:..."`,
+/// `"clever_cloud:..."` or `"cc:..."`, `"amazon:..."` or `"aws:..."`).
 /// The operating system and architecture are those of the image.
 #[mel_function]
 pub fn image(name: string) -> System {

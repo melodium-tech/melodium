@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Connecting with the TLS settings of `melodium-distribution`, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with up-to-date engines, and a classical group with older ones (#181).
+
 ## [v0.11.0] (2026-10-15)
 
 - Moving from async-std, which is discontinued, to smol (#104).
