@@ -18,30 +18,27 @@ use cicd/runners::CicdRunnerEngine
 use cicd/runners::setupRunner
 use cicd/runners::stopRunner
 use cicd/steps::stepOn
-use cicd/steps::scanStep
 use cicd/artifact::|artifact_file
-use cicd/scan::Severity
-use cicd/scan::|critical
-use cicd/scan::|file
-use cicd/scan::|image_archive
-use cicd/scan::|trivy_image
+use cicd/artifact::|evidence
 
 //
 // Build, scan, and verify provenance
 //
-// Builds a Rust binary and a container image holding it, scans both with
-// Trivy, and keeps what the scans produce as evidence on api.melodium.tech,
-// so the provenance api.melodium.tech signs for the run covers the binary,
-// the image and their SBOMs and vulnerability reports.
+// Builds a Rust binary and a container image holding it, makes the SBOM of
+// each, and keeps them as evidence on api.melodium.tech, so the provenance
+// api.melodium.tech signs for the run covers the binary, the image and
+// their SBOMs.
 //
 //   build:  rust:1.94-alpine; `cargo auditable build`, so the binary
-//           carries the list of crates it was built from, which scanners
-//           read; the binary is pushed as an artifact.
+//           carries the list of crates it was built from, which Trivy
+//           reads; the binary is pushed as an artifact.
 //   image:  Buildah, without a daemon nor privileges; the binary on
 //           alpine:3.22, saved as an image archive, pushed as an artifact.
-//   scans:  the binary and the image archive, in a Trivy container pinned
-//           by digest; each pushes a CycloneDX SBOM and a vulnerability
-//           report as evidence, and fails on critical vulnerabilities.
+//   SBOMs:  Trivy, pinned by digest, with `--format cyclonedx`: the binary
+//           (`rootfs`) and the image archive (`image --input`), each SBOM
+//           pushed as `sbom` evidence. They are the claim of the program
+//           about what it built, which api.melodium.tech matches against
+//           known vulnerabilities.
 //
 // The program declares the source it builds from (`repository`, `revision`,
 // `reference`), recorded in the provenance as its own claim.
@@ -65,8 +62,8 @@ treatment main(
 {
     startup()
 
-    // One runner: the engine, a Rust container, a Buildah container and the
-    // scanner, sharing the volume `data` at /mnt/data.
+    // One runner: the engine, a Rust container, a Buildah container and a
+    // Trivy container, sharing the volume `data` at /mnt/data.
     setupRunner[dispatcher=dispatcher, runner=runner](
         name="build_scan_provenance",
         cpu=500,
@@ -77,7 +74,7 @@ treatment main(
         containers=[
             |container("rust", 2000, 3000, 9000, _, [|mount("data", "/mnt/data")], "docker.io/library/rust:1.94-alpine", _),
             |container("buildah", 500, 1000, 9000, _, [|mount("data", "/mnt/data")], "quay.io/buildah/stable:v1.46.1", _),
-            |container("scanner", 1000, 2000, 9000, _, [|mount("data", "/mnt/data")], |trivy_image(), _)
+            |container("trivy", 1000, 2000, 9000, _, [|mount("data", "/mnt/data")], "docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36", _)
         ],
         source=|wrap<Source>(|source(repository, revision, reference, "")),
         tags=["example=build_scan_provenance"]
@@ -109,45 +106,41 @@ treatment main(
     )
     build.success -> image.trigger
 
-    // Scans: SBOMs and vulnerability reports pushed as evidence, failing on
-    // critical vulnerabilities.
-    scanBinary: scanStep[runner=runner](
-        name="binary",
-        target=|file(|format("build/{binary}", |map([|entry("binary", binary)]))),
-        filesystem="data",
-        mount_point="/mnt/data",
-        executor_name=|wrap<string>("scanner"),
-        fail_on=|wrap<Severity>(|critical())
+    // SBOMs: CycloneDX made by Trivy, which `--format cyclonedx` keeps from
+    // scanning for vulnerabilities, pushed as evidence.
+    binarySbom: stepOn[runner=runner](
+        name="binary-sbom",
+        executor_name=|wrap<string>("trivy"),
+        commands=[
+            |command("trivy", ["rootfs", "--format", "cyclonedx", "--output", |format("/mnt/data/build/{binary}.cdx.json", |map([|entry("binary", binary)])), |format("/mnt/data/build/{binary}", |map([|entry("binary", binary)]))])
+        ],
+        artifacts=[|evidence(|wrap<string>("data"), |format("build/{binary}.cdx.json", |map([|entry("binary", binary)])), |format("{binary}-sbom", |map([|entry("binary", binary)])), "sbom")]
     )
-    build.success -> scanBinary.trigger
+    build.success -> binarySbom.trigger
 
-    scanImage: scanStep[runner=runner](
-        name="image",
-        target=|image_archive("build/image.tar"),
-        filesystem="data",
-        mount_point="/mnt/data",
-        executor_name=|wrap<string>("scanner"),
-        fail_on=|wrap<Severity>(|critical())
+    imageSbom: stepOn[runner=runner](
+        name="image-sbom",
+        executor_name=|wrap<string>("trivy"),
+        commands=[
+            |command("trivy", ["image", "--input", "/mnt/data/build/image.tar", "--format", "cyclonedx", "--output", "/mnt/data/build/image.cdx.json"])
+        ],
+        artifacts=[|evidence(|wrap<string>("data"), "build/image.cdx.json", |format("{binary}-image-sbom", |map([|entry("binary", binary)])), "sbom")]
     )
-    image.success -> scanImage.trigger
+    image.success -> imageSbom.trigger
 
     // Outcomes.
     logBuilt: logInfoMessage(label="build", message="binary built and pushed")
     logBuildFailed: logErrorMessage(label="build", message="build failed")
     logImaged: logInfoMessage(label="image", message="image archive built and pushed")
     logImageFailed: logErrorMessage(label="image", message="image failed")
-    logBinaryClean: logInfoMessage(label="scan", message="binary: no critical vulnerability")
-    logBinaryVulnerable: logErrorMessage(label="scan", message="binary: critical vulnerabilities found")
-    logBinaryNotScanned: logErrorMessage(label="scan", message="binary: scan failed")
-    logImageClean: logInfoMessage(label="scan", message="image: no critical vulnerability")
-    logImageVulnerable: logErrorMessage(label="scan", message="image: critical vulnerabilities found")
-    logImageNotScanned: logErrorMessage(label="scan", message="image: scan failed")
+    logBinarySbom: logInfoMessage(label="sbom", message="binary: SBOM pushed as evidence")
+    logBinarySbomFailed: logErrorMessage(label="sbom", message="binary: SBOM failed")
+    logImageSbom: logInfoMessage(label="sbom", message="image: SBOM pushed as evidence")
+    logImageSbomFailed: logErrorMessage(label="sbom", message="image: SBOM failed")
     build.success ------> logBuilt.trigger
     image.success ------> logImaged.trigger
-    scanBinary.success -> logBinaryClean.trigger
-    scanBinary.vulnerable -> logBinaryVulnerable.trigger
-    scanImage.success --> logImageClean.trigger
-    scanImage.vulnerable -> logImageVulnerable.trigger
+    binarySbom.success -> logBinarySbom.trigger
+    imageSbom.success --> logImageSbom.trigger
 
     buildNotOk: one<void>()
     build.error --> buildNotOk.a
@@ -155,24 +148,28 @@ treatment main(
     imageNotOk: one<void>()
     image.error --> imageNotOk.a
     image.failed -> imageNotOk.b,value -> logImageFailed.trigger
-    scanBinary.error -> logBinaryNotScanned.trigger
-    scanImage.error -> logImageNotScanned.trigger
+    binarySbomNotOk: one<void>()
+    binarySbom.error --> binarySbomNotOk.a
+    binarySbom.failed -> binarySbomNotOk.b,value -> logBinarySbomFailed.trigger
+    imageSbomNotOk: one<void>()
+    imageSbom.error --> imageSbomNotOk.a
+    imageSbom.failed -> imageSbomNotOk.b,value -> logImageSbomFailed.trigger
 
     // The runner stops once nothing runs on it anymore: after a failed
-    // build, after the scan of the binary when the image failed, or after
-    // both scans.
+    // build, after the SBOM of the binary when the image failed, or after
+    // both SBOMs.
     imageEnded: waitBlock<void>()
-    imageNotOk.value -----> imageEnded.a
-    scanBinary.finished --> imageEnded.b
-    scansEnded: waitBlock<void>()
-    scanBinary.finished -> scansEnded.a
-    scanImage.finished --> scansEnded.b
-    imageOrScansEnded: one<void>()
-    imageEnded.awaited -> imageOrScansEnded.a
-    scansEnded.awaited -> imageOrScansEnded.b
+    imageNotOk.value ------> imageEnded.a
+    binarySbom.finished --> imageEnded.b
+    sbomsEnded: waitBlock<void>()
+    binarySbom.finished -> sbomsEnded.a
+    imageSbom.finished --> sbomsEnded.b
+    imageOrSbomsEnded: one<void>()
+    imageEnded.awaited -> imageOrSbomsEnded.a
+    sbomsEnded.awaited -> imageOrSbomsEnded.b
     ended: one<void>()
     buildNotOk.value -------> ended.a
-    imageOrScansEnded.value -> ended.b
+    imageOrSbomsEnded.value -> ended.b
 
     stopRunner[runner=runner]()
     ended.value -> stopRunner.trigger

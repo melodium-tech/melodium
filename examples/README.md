@@ -69,7 +69,7 @@ The table below is a map of what Mélodium (and its standard library packages) c
 | Local speech-to-text (Whisper) & remote text-to-speech | `ml/models/whisper`, `ml/remote/tts`, `record/audio` | [showcase/ai_voice_assistant](showcase/ai_voice_assistant/) |
 | HuggingFace Hub model download | `ml/repos/hf` | [showcase/ai_voice_assistant](showcase/ai_voice_assistant/) |
 | CI/CD pipelines, containerised steps, service containers | `cicd` | [showcase/ci_pipeline](showcase/ci_pipeline/), [showcase/ci_failure_triage](showcase/ci_failure_triage/) |
-| Scans of what programs build, SBOMs and vulnerability reports kept as evidence, declared sources, provenance | `cicd/steps::scanStep`, `cicd/artifact::\|evidence`, `work/resources/source` | [showcase/build_scan_provenance](showcase/build_scan_provenance/) |
+| SBOMs of what programs build, made by ordinary steps and kept as evidence, declared sources, provenance | `cicd/steps::stepOn`, `cicd/artifact::\|evidence`, `work/resources/source` | [showcase/build_scan_provenance](showcase/build_scan_provenance/) |
 
 Packages with no dedicated example: `audio` (decode/encode/resample audio formats, used indirectly wherever `record/audio` is), `net` (IP address handling, used throughout as plumbing for `http`/`distrib`), `encoding` (byte↔string conversion, used throughout), `vault` (secrets read from HashiCorp Vault or OpenBao, given as `vault:` locators wherever a `Secret<string>` is expected).
 
