@@ -6,6 +6,7 @@ mod framing;
 mod listen;
 mod messages;
 mod protocol;
+mod tls;
 
 pub use error::{DistributionError, DistributionResult};
 pub use framing::{max_batch_chunk_bytes, max_frame_bytes};
@@ -14,6 +15,7 @@ pub use listen::{
 };
 pub use messages::*;
 pub use protocol::{Error, Protocol};
+pub use tls::{client_config, crypto_provider, server_config};
 
 use melodium_common::descriptor::Version;
 
