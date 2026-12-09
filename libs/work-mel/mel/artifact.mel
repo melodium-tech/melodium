@@ -10,6 +10,7 @@ use http/client::PreparedRequest
 use http/client::download
 use json::Json
 use json/value::fromJson
+use json/value::fromOptionString as jsonFromOptionString
 use json/value::fromString as jsonFromString
 use json/value::get as jsonGet
 use json/value::insert as jsonInsert
@@ -52,6 +53,7 @@ use std/ops/block::equal
 use std/ops/option::unwrap
 use std/ops/option/block::unwrap as unwrapBlock
 use std/ops/option/block::map as mapOption
+use std/ops/option/block::wrap as wrapBlock
 use std/secret::scan
 use std/text/compose::format
 use std/text/convert/string::toUtf8
@@ -76,7 +78,8 @@ uploaded in parts while it is read (`work/run::upload`).
   (`public`);
 - kept `retention_days` days, the retention of the plan when `0`, or until deleted when
   `forever`;
-- never deleted before it expires when `lock`, for good.
+- never deleted before it expires when `lock`, for good;
+- evidence about the software the run builds when `evidence` is given, as `pushEvidence` tells.
 
 Once every file is uploaded, the artifact is completed: `artifact` gives it, as api.melodium.tech
 describes it, with `completed`. If a file cannot be read or uploaded, holds a revealed secret
@@ -92,6 +95,7 @@ treatment pushArtifact(
     var retention_days: u32 = 0,
     var forever: bool = false,
     var lock: bool = false,
+    var evidence: Option<string> = _,
     var parallel: u32 = 4
 )
   model api: RunApi()
@@ -106,7 +110,10 @@ treatment pushArtifact(
   output error: Block<string>
 {
     declare[api=api](entrypoint=entrypoint, access=access, retention_days=retention_days, forever=forever, lock=lock)
+    namedForEvidence: check<string>()
+    emitEvidence: emit<Option<string>>(value=evidence)
     Self.name -> declare.name
+    Self.name -> namedForEvidence.value,check -> emitEvidence.trigger,emit -> declare.evidence
 
     // Each file in a track of its own.
     files()
@@ -156,7 +163,7 @@ Push a file as a run artifact of api.melodium.tech.
 The file at `path` of `filesystem` is kept as the artifact `name` of the run, under its own
 name, such as `hexyl` for `target/release/hexyl`: its stable address (`/artifacts/<run>/<name>`)
 then gives the file itself. It is read, searched for revealed secret values, and uploaded in
-parts while it is read.
+parts while it is read, its SHA-256 computed on the way and given to api.melodium.tech with it.
 
 Parameters and outputs are those of `pushArtifact`, without `entrypoint`: renders are
 directories.
@@ -165,12 +172,102 @@ treatment pushArtifactFile(
     var access: string = "organization",
     var retention_days: u32 = 0,
     var forever: bool = false,
-    var lock: bool = false
+    var lock: bool = false,
+    var evidence: Option<string> = _
 )
   model api: RunApi()
   input filesystem: Block<FileSystem>
   input path: Block<string>
   input name: Block<string>
+  output artifact: Block<Json>
+  output completed: Block<void>
+  output failed: Block<void>
+  output finished: Block<void>
+  output error: Block<string>
+{
+    pushFile[api=api](access=access, retention_days=retention_days, forever=forever, lock=lock)
+    namedForEvidence: check<string>()
+    emitEvidence: emit<Option<string>>(value=evidence)
+    Self.filesystem -> pushFile.filesystem
+    Self.path ------> pushFile.path
+    Self.name ------> pushFile.name
+    Self.name -> namedForEvidence.value,check -> emitEvidence.trigger,emit -> pushFile.evidence
+
+    pushFile.artifact --> Self.artifact
+    pushFile.completed -> Self.completed
+    pushFile.failed ----> Self.failed
+    pushFile.finished --> Self.finished
+    pushFile.error -----> Self.error
+}
+
+/**
+Push a file as evidence of the run, to api.melodium.tech.
+
+The file at `path` of `filesystem` is pushed as the artifact `name` of the run, as
+`pushArtifactFile` does, and kept as evidence about the software the run builds, of the `kind`
+received:
+- `sbom`: a software bill of materials, CycloneDX or SPDX JSON, which api.melodium.tech checks
+  when the artifact is completed;
+- `vulnerability_report`, `test_report`, `license_report`;
+- `other`.
+
+Evidence is always locked, whatever `lock` would say: never deleted before it expires, its expiry
+only pushed back. It is kept at least as long as the compliance records of the run, whatever
+`retention_days` says, and listed in the provenance api.melodium.tech signs for the run, with the
+SHA-256 of its file. Who reads it is still `access`: an open-source project may publish its SBOM.
+
+The kind is received rather than given as a parameter for programs that only know it while
+running; `pushArtifactFile` and `pushArtifact` take it as their `evidence` parameter.
+If api.melodium.tech refuses the kind, or an `sbom` file that is neither CycloneDX nor SPDX JSON,
+`failed` is emitted and `error` gives the reason.
+
+Other parameters and outputs are those of `pushArtifactFile`.
+*/
+treatment pushEvidence(
+    var access: string = "organization",
+    var retention_days: u32 = 0,
+    var forever: bool = false
+)
+  model api: RunApi()
+  input filesystem: Block<FileSystem>
+  input path: Block<string>
+  input name: Block<string>
+  input kind: Block<string>
+  output artifact: Block<Json>
+  output completed: Block<void>
+  output failed: Block<void>
+  output finished: Block<void>
+  output error: Block<string>
+{
+    pushFile[api=api](access=access, retention_days=retention_days, forever=forever, lock=true)
+    wrapKind: wrapBlock<string>()
+    Self.filesystem -> pushFile.filesystem
+    Self.path ------> pushFile.path
+    Self.name ------> pushFile.name
+    Self.kind -> wrapKind.value,option -> pushFile.evidence
+
+    pushFile.artifact --> Self.artifact
+    pushFile.completed -> Self.completed
+    pushFile.failed ----> Self.failed
+    pushFile.finished --> Self.finished
+    pushFile.error -----> Self.error
+}
+
+/**
+Push a file as a run artifact, evidence of the kind received or not.
+
+ℹ️ This treatment is not aimed to be used directly, see `pushArtifactFile` and `pushEvidence`.
+*/
+treatment pushFile[api: RunApi](
+    var access: string,
+    var retention_days: u32,
+    var forever: bool,
+    var lock: bool
+)
+  input filesystem: Block<FileSystem>
+  input path: Block<string>
+  input name: Block<string>
+  input evidence: Block<Option<string>>
   output artifact: Block<Json>
   output completed: Block<void>
   output failed: Block<void>
@@ -186,6 +283,7 @@ treatment pushArtifactFile(
 
     declare[api=api](entrypoint=_, access=access, retention_days=retention_days, forever=forever, lock=lock)
     Self.name -> declare.name
+    Self.evidence -> declare.evidence
 
     fileUpload[api=api]()
     Self.filesystem ----> fileUpload.filesystem
@@ -286,7 +384,8 @@ treatment fetchArtifact(var parallel: u32 = 4)
 }
 
 /**
-Declare a pending artifact of the run, giving its identifier.
+Declare a pending artifact of the run, evidence of the kind received or not, giving its
+identifier.
 
 ℹ️ This treatment is not aimed to be used directly, see `pushArtifact`.
 */
@@ -298,6 +397,7 @@ treatment declare[api: RunApi](
     var lock: bool
 )
   input name: Block<string>
+  input evidence: Block<Option<string>>
   output artifact_id: Block<string>
   output error: Block<string>
 {
@@ -322,12 +422,16 @@ treatment declare[api: RunApi](
     insertName: jsonInsert(key="name")
     streamRetention: stream<Json>()
     insertRetention: jsonInsert(key="retention")
+    streamEvidence: stream<Option<string>>()
+    evidenceToJson: jsonFromOptionString<string>()
+    insertEvidence: jsonInsert(key="evidence")
     body: trigger<Json>()
     emitPath: emit<string>(value="artifacts")
     declare: post[api=api]()
     named.check -> emitRequest.trigger,emit -> streamRequest.block,stream -> insertName.object
     Self.name -> streamName.block,stream -> nameToJson.value,json -> insertName.value,json -> insertRetention.object
-    retention.value -> streamRetention.block,stream -> insertRetention.value,json -> body.stream,first -> declare.body
+    retention.value -> streamRetention.block,stream -> insertRetention.value,json -> insertEvidence.object,json -> body.stream,first -> declare.body
+    Self.evidence -> streamEvidence.block,stream -> evidenceToJson.value,json -> insertEvidence.value
     named.check -> emitPath.trigger,emit -> declare.path
 
     streamDeclared: stream<Json>()
