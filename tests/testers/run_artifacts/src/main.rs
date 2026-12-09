@@ -22,7 +22,6 @@ const FILE_SCRIPT: &str = include_str!("../../../run_artifacts_file.mel");
 const FETCH_SCRIPT: &str = include_str!("../../../run_artifacts_fetch.mel");
 const STEP_SCRIPT: &str = include_str!("../../../run_artifacts_step.mel");
 const EVIDENCE_SCRIPT: &str = include_str!("../../../run_artifacts_evidence.mel");
-const SCAN_SCRIPT: &str = include_str!("../../../run_artifacts_scan.mel");
 
 const RUN_ID: &str = "15515515-0155-0155-0155-155155155155";
 const RUN_TOKEN: &str = "cad_v_run-artifacts-run-token";
@@ -707,10 +706,7 @@ fn revealed_values_never_leave_in_artifacts() {
         "leak_content",
         &[
             ("index.html", b"index".to_vec()),
-            (
-                "env",
-                format!("MELODIUM_API_TOKEN={RUN_TOKEN}\n").into_bytes(),
-            ),
+            ("env", format!("MELODIUM_API_TOKEN={RUN_TOKEN}\n").into_bytes()),
         ],
     );
 
@@ -726,10 +722,7 @@ fn revealed_values_never_leave_in_artifacts() {
 
     let path = volume(
         "leak_path",
-        &[(
-            &format!("{RUN_TOKEN}.txt"),
-            b"named after the token".to_vec(),
-        )],
+        &[(&format!("{RUN_TOKEN}.txt"), b"named after the token".to_vec())],
     );
     let output = run(&push, Some(&mock.address), &path, &["--name", "named"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -920,155 +913,6 @@ fn files_are_pushed_as_evidence() {
     let _ = std::fs::remove_dir_all(&pushed);
 }
 
-/// Scans `target` of `volume` as `name` on a runner, `melodium dist` on this machine giving
-/// the volume `data` to its local executor, which finds `trivy` in `PATH`.
-#[cfg(unix)]
-fn scan(mock: &Mock, volume: &Path, target: &str, name: &str) -> String {
-    let script = temp_file("run_artifacts", "scan.mel", SCAN_SCRIPT);
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-        .to_string();
-    let runner_log = temp_path("run_artifacts", &format!("scan_{name}.log"));
-    let group = "35435435-0354-0354-0354-354354354354";
-    let (recv_key, send_key) = (
-        "2f6e2a2e-6b4b-5a2e-9b3e-2f6a2e6b4b5a",
-        "5a2e6b4b-2f6e-2a2e-9b3e-6b4b5a2e2f6a",
-    );
-    let mut runner = melodium()
-        .args(["dist", "--localhost", "--port", &port, "--wait", "60"])
-        .args(["--duration", "600"])
-        .env("MELODIUM_GROUP_ID", group)
-        .env("MELODIUM_DIST_RECV_KEY", recv_key)
-        .env("MELODIUM_DIST_SEND_KEY", send_key)
-        .env("MELODIUM_API_URL", &mock.address)
-        .env("MELODIUM_API_TOKEN", RUN_TOKEN)
-        .env("MELODIUM_RUN_ID", RUN_ID)
-        .env("MELODIUM_RUN_VOLUMES", "data")
-        .env("MELODIUM_RUN_VOLUME_data", volume)
-        .stdout(std::fs::File::create(&runner_log).unwrap())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    // Listening once it takes connections.
-    let started = std::time::Instant::now();
-    while TcpStream::connect(format!("127.0.0.1:{port}")).is_err() {
-        assert!(started.elapsed().as_secs() < 30, "runner not listening");
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-    let output = melodium()
-        .arg(&script)
-        .args(["--port", &port, "--mount_point", volume.to_str().unwrap()])
-        .args(["--target", target, "--name", name])
-        .env("MELODIUM_GROUP_ID", group)
-        .env("MELODIUM_SECRET_DIST_REMOTE_KEY", recv_key)
-        .env("MELODIUM_SECRET_DIST_SELF_KEY", send_key)
-        .env_remove("MELODIUM_API_URL")
-        .env_remove("MELODIUM_API_TOKEN")
-        .env_remove("MELODIUM_RUN_ID")
-        .output()
-        .unwrap();
-    let _ = runner.kill();
-    let _ = runner.wait();
-    // What the runner logged too, such as artifacts not pushed.
-    format!(
-        "{}\nrunner:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        std::fs::read_to_string(&runner_log).unwrap_or_default()
-    )
-}
-
-/// Content of the file `path` of the complete artifact `name`.
-fn artifact_content(mock: &Mock, name: &str, path: &str) -> Vec<u8> {
-    let pushed = artifact(mock, name).unwrap_or_else(|| panic!("no artifact {name}"));
-    mock.state.lock().unwrap().objects[&pushed.files[path].object].clone()
-}
-
-/// Scans run Trivy on what programs built: the SBOM and the vulnerability report are pushed as
-/// evidence, then critical vulnerabilities make the step vulnerable, one of them ignored with
-/// its reason kept in the report.
-#[cfg(unix)]
-fn scans_push_their_sbom_and_report_as_evidence() {
-    if Command::new("trivy").arg("--version").output().is_err() {
-        println!("trivy is not installed, scans not tested");
-        return;
-    }
-    let mock = api_server();
-    let scanned = volume(
-        "scan",
-        &[
-            ("vulnerable/requirements.txt", b"Django==2.2.0\n".to_vec()),
-            ("clean/requirements.txt", Vec::new()),
-        ],
-    );
-
-    let stdout = scan(&mock, &scanned, "site/vulnerable", "django");
-    assert!(!stdout.contains("not pushed"), "{}", stdout);
-    assert_contains(&stdout, "scan: vulnerable");
-    assert_contains(&stdout, "scan: finished");
-    assert!(!stdout.contains("scan: success"), "{}", stdout);
-    let sbom = artifact(&mock, "django-sbom").expect(&stdout);
-    assert_eq!(sbom.request["evidence"], json!("sbom"));
-    let sbom: Value =
-        serde_json::from_slice(&artifact_content(&mock, "django-sbom", "sbom.cdx.json")).unwrap();
-    assert_eq!(sbom["bomFormat"], json!("CycloneDX"));
-    assert!(
-        sbom["components"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|component| component["name"] == "Django"),
-        "{}",
-        sbom
-    );
-    let report = artifact(&mock, "django-vulnerabilities").expect(&stdout);
-    assert_eq!(report.request["evidence"], json!("vulnerability_report"));
-    let report: Value = serde_json::from_slice(&artifact_content(
-        &mock,
-        "django-vulnerabilities",
-        "vulnerabilities.json",
-    ))
-    .unwrap();
-    let results = report["Results"].as_array().unwrap();
-    let ignored: Vec<Value> = results
-        .iter()
-        .flat_map(|result| {
-            result["ExperimentalModifiedFindings"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-        })
-        .collect();
-    assert!(
-        ignored.iter().any(
-            |finding| finding["Finding"]["VulnerabilityID"] == "CVE-2019-19844"
-                && finding["Statement"] == "Password reset is not exposed"
-        ),
-        "{}",
-        report
-    );
-    assert!(results.iter().all(|result| result["Vulnerabilities"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .all(|vulnerability| vulnerability["VulnerabilityID"] != "CVE-2019-19844")));
-
-    // Nothing critical, a success.
-    let stdout = scan(&mock, &scanned, "site/clean", "clean");
-    assert_contains(&stdout, "scan: success");
-    assert_contains(&stdout, "scan: finished");
-    assert!(artifact(&mock, "clean-sbom").is_some(), "{}", stdout);
-    assert!(
-        artifact(&mock, "clean-vulnerabilities").is_some(),
-        "{}",
-        stdout
-    );
-
-    let _ = std::fs::remove_dir_all(&scanned);
-}
-
 pub fn run_cases() -> ! {
     let mut cases: Vec<(&str, fn())> = Vec::new();
     cases.push((
@@ -1097,12 +941,6 @@ pub fn run_cases() -> ! {
     cases.push((
         "steps_push_artifacts_once_commands_succeed",
         steps_push_artifacts_once_commands_succeed,
-    ));
-    // The runner runs `trivy` on its local executor.
-    #[cfg(unix)]
-    cases.push((
-        "scans_push_their_sbom_and_report_as_evidence",
-        scans_push_their_sbom_and_report_as_evidence,
     ));
     tester::cases(&cases)
 }

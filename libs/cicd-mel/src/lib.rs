@@ -11,7 +11,6 @@ use melodium_macro::mel_package;
 
 pub mod artifact;
 pub mod cache;
-pub mod scan;
 pub mod services;
 
 mel_package!();
