@@ -17,8 +17,6 @@ use std/flow::releaseBlock
 use std/flow::waitBlock
 use std/flow/vec::flatten
 use std/ops/option/block::unwrap
-use std/ops/option::|wrap
-use std/text/convert/string::toUtf8
 use std/ops/block::equalTo
 use std/engine/log::logDebugs
 use std/engine/log::logError
@@ -39,14 +37,6 @@ use root/runners::stopRunner
 use root/artifact::Artifact
 use root/artifact::unpack
 use root/cache::Cache
-use root/scan::Ignored
-use root/scan::ScanTarget
-use root/scan::Severity
-use root/scan::|scan_commands
-use root/scan::|scan_evidence
-use root/scan::|scan_gate_commands
-use root/scan::|scan_ignore_file
-use root/scan::|scan_ignore_path
 use root/cache::|cache_filesystem
 use root/cache::|cache_path
 use root/cache::|cache_name
@@ -91,7 +81,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -152,7 +142,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -216,7 +206,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.
@@ -283,7 +273,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.
@@ -354,7 +344,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -423,7 +413,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -495,7 +485,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.
@@ -569,7 +559,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.
@@ -722,187 +712,6 @@ treatment stepOnTerminableWithInputCached[runner: CicdRunnerEngine](var name: st
     recvSuccess.data ------------------------------------------------------------------> Self.success
     recvError.data --------------------------------------------------------------------> Self.error
     recvData.data ---------------------------------------------------------------------> Self.data
-}
-
-/**
-Scan what a program built, on given runner, keeping an SBOM and a vulnerability report as evidence.
-
-The `target` (see `cicd/scan::|directory`, `|file` and `|image_archive`) is a path of the volume
-`filesystem`, mounted at `mount_point` in the scanner container designated by `executor_name`.
-Only the program knows what its product is, so it asks for the scan of what it built: a
-directory of sources or built files, a binary, or a container image saved as an archive.
-
-The runner declares the scanner container, whose image is Trivy, pinned by its digest:
-`|trivy_image()` gives the release used by default, such as
-`|container("scanner", 1000, 1000, 2000, _, [|mount("data", "/mnt/data")], |trivy_image(), _)`
-with the volume `data` mounted at `/mnt/data`. Whatever spawns the runner records the digest it
-ran, so the scanner itself is part of what the run used. `executor_name` none runs `trivy` on the
-engine of the runner, where it must be installed, `mount_point` then being where the volume is
-on that engine.
-
-The scan writes, in the directory `output/name` of the volume:
-- `vulnerabilities.json`, the vulnerability report of Trivy in JSON, listing every package found
-  and the vulnerabilities ignored with their reason;
-- `sbom.cdx.json`, a CycloneDX SBOM converted from it, with the licenses of packages and the
-  vulnerabilities found.
-
-Both are pushed to api.melodium.tech as evidence once the scan succeeds (see
-`cicd/artifact::|evidence`), as `{name}-sbom` (`sbom`) and `{name}-vulnerabilities`
-(`vulnerability_report`), so `name` is made of letters, digits, `_`, `.` and `-`. Evidence that
-cannot be pushed only logs a warning, as other artifacts of steps.
-
-Then the findings are shown in the logs of the step, as a table. With `fail_on` (see
-`cicd/scan::|critical`, `|high`, `|medium` and `|low`), vulnerabilities of that severity or above
-make the step `vulnerable`, once the evidence is pushed. Each of `ignore` (see
-`cicd/scan::|ignored`) is a vulnerability left out of those, with the reason kept in the report.
-
-With a `cache` (see `cicd/cache::|cache`), a directory of `filesystem`, the vulnerability database
-of Trivy is kept there, restored from api.melodium.tech before the scan and saved once it
-succeeds, so repeated scans do not download it every time.
-
-About the outputs signals:
-- `started` is emitted once the scan is started;
-- `success` is emitted once the scan succeeded and no vulnerability reaches `fail_on`;
-- `vulnerable` is emitted if vulnerabilities reach `fail_on`;
-- `error` is emitted if the scan itself failed, such as for a target that cannot be read or a
-  database that cannot be downloaded;
-- `failed` is emitted if the scan or the check of the findings did not succeed, along with
-  `error` or `vulnerable` when their commands ran and exited with an error, alone when the
-  executor could not run them;
-- `finished` is emitted once the step ends, in any case.
-
-`stop_on_failure` stops the runner when the scan fails, never because vulnerabilities reach
-`fail_on`.
-
-ℹ️ Dependencies are read from what targets declare: lock files and manifests in directories,
-the dependency information embedded in binaries (Go binaries, Rust binaries built with
-`cargo auditable build`), and the packages of images. A binary that carries none gives an SBOM
-listing nothing.
-*/
-treatment scanStep[runner: CicdRunnerEngine](
-    var name: string,
-    var target: ScanTarget,
-    var filesystem: string,
-    var mount_point: string,
-    var executor_name: Option<string> = _,
-    var fail_on: Option<Severity> = _,
-    var ignore: Vec<Ignored> = [],
-    var output: string = "scans",
-    var cache: Option<Cache> = _,
-    var stop_on_failure: bool = true
-)
-  input trigger: Block<void>
-  output started: Block<void>
-  output finished: Block<void>
-  output failed: Block<void>
-  output success: Block<void>
-  output vulnerable: Block<void>
-  output error: Block<void>
-{
-    scanStepCached[runner=runner](
-      name=name,
-      target=target,
-      filesystem=filesystem,
-      mount_point=mount_point,
-      executor_name=executor_name,
-      fail_on=fail_on,
-      ignore=ignore,
-      output=output,
-      cache=cache,
-      stop_on_failure=stop_on_failure
-    )
-    emitCacheName: emit<Option<string>>(value=|cache_name(cache))
-    unwrapCacheName: unwrap<string>()
-
-    Self.trigger -> scanStepCached.trigger
-    Self.trigger -> emitCacheName.trigger,emit -> unwrapCacheName.option,value -> scanStepCached.cache_name
-    scanStepCached.started ----> Self.started
-    scanStepCached.finished ---> Self.finished
-    scanStepCached.failed -----> Self.failed
-    scanStepCached.success ----> Self.success
-    scanStepCached.vulnerable -> Self.vulnerable
-    scanStepCached.error ------> Self.error
-}
-
-/**
-Scan what a program built, on given runner, caching the vulnerability database under a name
-received.
-
-It is `scanStep`, its `cache` saved and restored under the name received through `cache_name`,
-such as one including the date, so the database is downloaded again once a day.
-*/
-treatment scanStepCached[runner: CicdRunnerEngine](
-    var name: string,
-    var target: ScanTarget,
-    var filesystem: string,
-    var mount_point: string,
-    var executor_name: Option<string> = _,
-    var fail_on: Option<Severity> = _,
-    var ignore: Vec<Ignored> = [],
-    var output: string = "scans",
-    var cache: Option<Cache> = _,
-    var stop_on_failure: bool = true
-)
-  input trigger: Block<void>
-  input cache_name: Block<string>
-  output started: Block<void>
-  output finished: Block<void>
-  output failed: Block<void>
-  output success: Block<void>
-  output vulnerable: Block<void>
-  output error: Block<void>
-{
-    // The report and the SBOM, pushed as evidence once made.
-    scan: stepOnWithInputCached[runner=runner](
-      name=name,
-      in_filesystem=|wrap<string>(filesystem),
-      in_file=|scan_ignore_path(output, name),
-      executor_name=executor_name,
-      commands=|scan_commands(target, mount_point, output, name, cache),
-      stop_on_failure=stop_on_failure,
-      cache=cache,
-      artifacts=|scan_evidence(filesystem, output, name)
-    )
-
-    // The ignore file, written first, creates the directory of the scan.
-    emitIgnoreFile: emit<string>(value=|scan_ignore_file(ignore))
-    streamIgnoreFile: stream<string>()
-    ignoreFileToUtf8: toUtf8()
-    Self.trigger -> scan.trigger
-    Self.cache_name -> scan.cache_name
-    Self.trigger -> emitIgnoreFile.trigger,emit -> streamIgnoreFile.block,stream -> ignoreFileToUtf8.text,encoded -> scan.data
-
-    // The findings shown once the evidence is pushed, failing from `fail_on` up, which never
-    // stops the runner.
-    gate: stepOn[runner=runner](
-      name=name,
-      executor_name=executor_name,
-      commands=|scan_gate_commands(fail_on, mount_point, output, name),
-      stop_on_failure=false
-    )
-    scannedAndPushed: waitBlock<void>()
-    scan.success --> scannedAndPushed.a
-    scan.finished -> scannedAndPushed.b,awaited -> gate.trigger
-
-    failedOnce: one<void>()
-    scan.failed -> failedOnce.a
-    gate.failed -> failedOnce.b
-
-    // Finished with the gate, or with the scan when it did not succeed.
-    scanNotSucceeded: one<void>()
-    scanEnded: waitBlock<void>()
-    finishedOnce: one<void>()
-    scan.error ----> scanNotSucceeded.a
-    scan.failed ---> scanNotSucceeded.b,value -> scanEnded.a
-    scan.finished ----------------------------> scanEnded.b,awaited -> finishedOnce.a
-    gate.finished ---------------------------------------------------> finishedOnce.b
-
-    scan.started -------> Self.started
-    finishedOnce.value -> Self.finished
-    failedOnce.value ---> Self.failed
-    gate.success -------> Self.success
-    gate.error ---------> Self.vulnerable
-    scan.error ---------> Self.error
 }
 
 /**

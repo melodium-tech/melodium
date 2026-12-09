@@ -83,8 +83,52 @@ pub fn artifact_file(filesystem: Option<string>, path: string, name: string) -> 
 /// `|artifact_file`, its stable address gives the file itself.
 ///
 /// Steps push it once their commands succeed, as other artifacts, so a program can keep as
-/// evidence the reports its own tools produce, such as test reports or an SBOM from
-/// `cargo cyclonedx`.
+/// evidence the reports its own tools produce, such as test reports or an SBOM.
+///
+/// ## SBOMs
+///
+/// The SBOM is the claim of the program about what it built: the program makes it with the tool
+/// that fits its technology, as commands of an ordinary step, and pushes it as `sbom` evidence.
+/// api.melodium.tech matches it against known vulnerabilities, so the vulnerability report is the
+/// one of the platform, not one the run makes.
+///
+/// Any CycloneDX or SPDX JSON file is accepted. The commands below are suggestions, each writing
+/// CycloneDX JSON:
+/// - Trivy, with `--format cyclonedx`, which turns its vulnerability scanning off, so it
+///   downloads no vulnerability database:
+///   - a source tree, from its lock files and manifests:
+///     `trivy fs --format cyclonedx --output sbom.cdx.json path/to/sources`;
+///   - a binary, from the dependencies it embeds, such as a Rust binary built with
+///     `cargo auditable build` (after `cargo install cargo-auditable`) or a Go binary:
+///     `trivy rootfs --format cyclonedx --output sbom.cdx.json target/release/my-binary`
+///     (`trivy fs` does not read binaries);
+///   - a container image saved as an archive, such as by `docker save`, `podman save`, or
+///     `buildah push` to `docker-archive:`:
+///     `trivy image --input image.tar --format cyclonedx --output sbom.cdx.json`;
+/// - Rust, from the Cargo metadata, after `cargo install cargo-cyclonedx`:
+///   `cargo cyclonedx --format json` writes `{crate}.cdx.json` next to each `Cargo.toml` of the
+///   workspace, `--override-filename sbom` naming it `sbom.json` instead;
+/// - npm, once dependencies are installed (`npm ci`):
+///   `npx @cyclonedx/cyclonedx-npm --output-file sbom.cdx.json`, or with npm itself,
+///   `npm sbom --sbom-format cyclonedx > sbom.cdx.json` (through `sh -c` for the redirection);
+/// - Python, after `pip install cyclonedx-bom`:
+///   `cyclonedx-py requirements requirements.txt --output-file sbom.cdx.json` from a requirements
+///   file, `cyclonedx-py environment path/to/venv/bin/python` for the packages installed in a
+///   (virtual) environment, `cyclonedx-py poetry` and `cyclonedx-py pipenv` for those projects,
+///   all taking `--output-file`.
+///
+/// For instance, with the volume `data` mounted at `/mnt/data` in a container `trivy` of the
+/// runner, from a Trivy image:
+/// ```mel
+/// sbom: stepOn[runner=runner](
+///     name="sbom",
+///     executor_name=|wrap<string>("trivy"),
+///     commands=[
+///         |command("trivy", ["rootfs", "--format", "cyclonedx", "--output", "/mnt/data/build/my-binary.cdx.json", "/mnt/data/build/my-binary"])
+///     ],
+///     artifacts=[|evidence(|wrap<string>("data"), "build/my-binary.cdx.json", "my-binary-sbom", "sbom")]
+/// )
+/// ```
 #[mel_function]
 pub fn evidence(filesystem: Option<string>, path: string, name: string, kind: string) -> Artifact {
     Artifact {
