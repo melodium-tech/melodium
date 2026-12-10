@@ -1,0 +1,44 @@
+#!/usr/bin/env melodium
+#! name = process_unconnected_outputs
+#! version = 0.11.1
+#! require = std:0.11.1 process:0.11.1 fs:0.11.1
+
+use std/engine/util::startup
+use std/flow::emit
+use std/flow::stream
+use std/conv::toString
+use std/ops/option::unwrap as unwrapStream
+use std/ops/option/block::unwrap
+use fs/local::writeLocal
+use fs/local::writeTextLocal
+use process/command::Command
+use process/command::|command
+use process/exec::Executor
+use process/exec::spawn
+use process/environment::Environment
+use process/local::|local_executor
+
+// Runs `program` with `arguments`, its standard error output left unconnected, and writes its
+// standard output in `unconnected_output.log` and its exit code in `unconnected_exit.log`.
+treatment main(const program: string, const arguments: Vec<string>)
+{
+    startup()
+
+    emitCommand: emit<Command>(value=|command(program, arguments))
+    streamCommand: stream<Command>()
+    emitExecutor: emit<Option<Executor>>(value=|local_executor())
+    unwrapExecutor: unwrap<Executor>()
+    emitEnvironment: emit<Option<Environment>>(value=_)
+    spawn()
+    startup.trigger -> emitCommand.trigger,emit -> streamCommand.block,stream -> spawn.commands
+    startup.trigger -> emitExecutor.trigger,emit -> unwrapExecutor.option,value -> spawn.executor
+    startup.trigger -> emitEnvironment.trigger,emit -> spawn.environment
+
+    writeOutput: writeLocal(path="unconnected_output.log")
+    spawn.stdout -> writeOutput.data
+
+    unwrapExit: unwrapStream<i32>()
+    exitToString: toString<i32>()
+    writeExit: writeTextLocal(path="unconnected_exit.log")
+    spawn.exit -> unwrapExit.option,value -> exitToString.value,into -> writeExit.text
+}

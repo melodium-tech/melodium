@@ -12,3 +12,5 @@
 /output.log
 /received.bin
 /reply.log
+/unconnected_exit.log
+/unconnected_output.log

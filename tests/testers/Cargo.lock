@@ -357,6 +357,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "process_unconnected_outputs"
+version = "0.1.0"
+dependencies = [
+ "tester",
+]
+
+[[package]]
 name = "protocol_timeout_survives_jitter"
 version = "0.1.0"
 

@@ -26,6 +26,7 @@ members = [
     "process_distributed_logs_live",
     "process_distributed_output",
     "process_distributed_slow",
+    "process_unconnected_outputs",
     "process_secrets",
     "protocol_timeout_survives_jitter",
     "regex",
