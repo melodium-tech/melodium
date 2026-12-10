@@ -144,8 +144,8 @@ fn distant_denials(debug: &PathBuf) -> Vec<(String, String)> {
     let events: Vec<serde_json::Value> = serde_json::from_str(&debug).unwrap();
     events
         .iter()
-        .filter_map(|event| event["kind"]["distant"]["text"].as_str())
-        .map(|text| serde_json::from_str::<serde_json::Value>(text).unwrap())
+        .filter_map(|event| event["kind"].get("distant"))
+        .map(|distant| &distant["event"])
         .filter_map(|event| {
             event["kind"].get("secret_denied").map(|denied| {
                 (
@@ -236,11 +236,11 @@ fn values_are_resolved_by_the_requesting_engine() {
         transmitted,
         vec![("param_token", "value"), ("data_token", "value")]
     );
-    let revealed: Vec<serde_json::Value> = events
+    let revealed: Vec<&serde_json::Value> = events
         .iter()
-        .filter_map(|event| event["kind"]["distant"]["text"].as_str())
-        .map(|text| serde_json::from_str(text).unwrap())
-        .filter(|event: &serde_json::Value| event["kind"].get("secret_revealed").is_some())
+        .filter_map(|event| event["kind"].get("distant"))
+        .map(|distant| &distant["event"])
+        .filter(|event| event["kind"].get("secret_revealed").is_some())
         .collect();
     assert_eq!(revealed.len(), 2, "{:?}", revealed);
 }
