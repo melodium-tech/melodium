@@ -25,6 +25,7 @@ members = [
     "process_distributed_logs_live",
     "process_distributed_slow",
     "process_secrets",
+    "process_unconnected_stderr",
     "protocol_timeout_survives_jitter",
     "regex",
     "run_artifacts",

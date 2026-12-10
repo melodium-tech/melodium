@@ -1,0 +1,19 @@
+#!/usr/bin/env melodium
+#! name = process_unconnected_stderr
+#! version = 0.1.0
+#! require = std:0.11.1 process:0.11.1
+
+use std/engine/util::startup
+use process/command::|command
+use process/local::spawnOnce
+
+// Spawns a command writing on its standard error over time while its standard error
+// output is not connected. The command must run to its end (writing `done` in `result.txt`)
+// instead of being killed by its own output.
+treatment main(const work: Option<string> = _)
+{
+    spawn: spawnOnce(command=|command("sh", ["-c", "i=0; while [ $i -lt 5 ]; do echo trace >&2; sleep 0.1; i=$((i+1)); done; echo done > result.txt"]))
+    startup()
+
+    startup.trigger ------> spawn.launch
+}

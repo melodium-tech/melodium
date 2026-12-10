@@ -1,9 +1,21 @@
 use crate::{command::*, environment::*};
 use async_trait::async_trait;
 use core::pin::Pin;
+use melodium_core::common::executive::{SendResult, TransmissionError};
 use melodium_core::*;
 use melodium_macro::{mel_data, mel_treatment};
 use std::{fmt::Debug, future::Future, sync::Arc};
+
+/// Result of sending a process output chunk to the `spawn` treatment outputs.
+///
+/// An output nobody connected behaves as `/dev/null`: its `NoReceiver` error is discarded so the
+/// process keeps running. Any other error (receivers closed) still stops the reading.
+fn discard_unconnected(result: SendResult) -> Result<(), ()> {
+    match result {
+        Ok(()) | Err(TransmissionError::NoReceiver) => Ok(()),
+        Err(_) => Err(()),
+    }
+}
 
 pub type OnceTriggerCall<'a> =
     Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send + Sync + 'a>;
@@ -400,10 +412,7 @@ pub async fn spawn_one_terminable() {
                 }),
                 Box::new(|data: VecDeque<u8>| {
                     Box::pin(async {
-                        stdout
-                            .send_many(TransmissionValue::Byte(data))
-                            .await
-                            .map_err(|_| ())
+                        discard_unconnected(stdout.send_many(TransmissionValue::Byte(data)).await)
                     })
                 }),
                 Box::new(|| {
@@ -413,10 +422,7 @@ pub async fn spawn_one_terminable() {
                 }),
                 Box::new(|data: VecDeque<u8>| {
                     Box::pin(async {
-                        stderr
-                            .send_many(TransmissionValue::Byte(data))
-                            .await
-                            .map_err(|_| ())
+                        discard_unconnected(stderr.send_many(TransmissionValue::Byte(data)).await)
                     })
                 }),
                 Box::new(|| {
@@ -540,19 +546,17 @@ pub async fn spawn_terminable() {
                     }),
                     Box::new(|data: VecDeque<u8>| {
                         Box::pin(async {
-                            stdout
-                                .send_many(TransmissionValue::Byte(data))
-                                .await
-                                .map_err(|_| ())
+                            discard_unconnected(
+                                stdout.send_many(TransmissionValue::Byte(data)).await,
+                            )
                         })
                     }),
                     Box::new(|| Box::pin(async {})),
                     Box::new(|data: VecDeque<u8>| {
                         Box::pin(async {
-                            stderr
-                                .send_many(TransmissionValue::Byte(data))
-                                .await
-                                .map_err(|_| ())
+                            discard_unconnected(
+                                stderr.send_many(TransmissionValue::Byte(data)).await,
+                            )
                         })
                     }),
                     Box::new(|| Box::pin(async {})),
