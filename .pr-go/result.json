@@ -1,5 +1,0 @@
-{
-  "decision": "fix",
-  "commit_message": "Keep spawn process running when its unconnected output is discarded",
-  "reply_summary": "No source change made. The CI log is truncated before the failing check, so the failing step could not be identified from it. Checked locally: rustfmt is clean for libs/process-mel/src/exec.rs and tests/testers/process_unconnected_stderr/src/main.rs; the testers workspace resolves with cargo metadata --locked, so the hand-edited Cargo.lock entry is consistent. A full clippy run on process-mel was blocked by cargo build-directory locks held by other processes and was stopped, so it did not complete. The likeliest candidate is the new process_unconnected_stderr tester, which needs a built melodium binary and was not run here. Re-run the job with the full log to pinpoint the failing case."
-}
