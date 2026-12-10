@@ -746,7 +746,7 @@ impl DistributionEngine {
                                         if let Some(run_id) =
                                             self.distant_run_id.read().await.as_ref()
                                         {
-                                            let _ = world.inject_debug(*run_id, debug).await;
+                                            let _ = world.inject_debug(*run_id, Box::new(debug)).await;
                                         }
                                     }
                                 }

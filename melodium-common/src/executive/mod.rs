@@ -7,6 +7,7 @@
 mod context;
 mod data;
 mod data_traits;
+mod distant_event;
 mod future;
 mod input;
 mod log;
@@ -23,6 +24,7 @@ mod world;
 pub use context::Context;
 pub use data::Data;
 pub use data_traits::DataTrait;
+pub use distant_event::DistantEvent;
 pub use future::ContinuousFuture;
 pub use future::TrackFuture;
 pub use input::{Input, InputExt};

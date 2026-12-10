@@ -19,7 +19,7 @@ pub enum Message {
     Ended,
     Log(Log),
     LogEnded,
-    Debug(String),
+    Debug(melodium_share::Event),
     DebugEnded,
     Probe,
 }
@@ -92,4 +92,51 @@ pub struct OutputData {
 pub struct CloseOutput {
     pub id: u64,
     pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+    use melodium_share::{Event, EventKind, RawValue};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn nested_distant_debug_event_roundtrips_through_cbor() {
+        let inner = Event {
+            timestamp: Utc::now(),
+            kind: EventKind::ModelBuilt {
+                model: "std/test::Thing".parse().unwrap(),
+                parameters: BTreeMap::from([
+                    (
+                        "text".to_string(),
+                        RawValue::String("a \"quoted\"\ntext".to_string()),
+                    ),
+                    ("big".to_string(), RawValue::U128(u128::MAX)),
+                    ("infinity".to_string(), RawValue::F64(f64::INFINITY)),
+                ]),
+                host_treatment: melodium_share::HostTreatment::Direct,
+                host_build: None,
+                label: "label".to_string(),
+            },
+        };
+        let message = Message::Debug(Event {
+            timestamp: Utc::now(),
+            kind: EventKind::Distant {
+                run_id: Uuid::new_v4(),
+                event: Box::new(Event {
+                    timestamp: Utc::now(),
+                    kind: EventKind::Distant {
+                        run_id: Uuid::new_v4(),
+                        event: Box::new(inner),
+                    },
+                }),
+            },
+        });
+
+        let mut data = Vec::new();
+        ciborium::into_writer(&message, &mut data).unwrap();
+        let decoded: Message = ciborium::de::from_reader(data.as_slice()).unwrap();
+        assert_eq!(decoded, message);
+    }
 }

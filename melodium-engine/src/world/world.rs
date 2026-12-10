@@ -32,8 +32,8 @@ use melodium_common::descriptor::{
 };
 use melodium_common::executive::{
     check_secret_resolution, register_wipe, Context as ExecutiveContext, ContinuousFuture,
-    DirectCreationCallback, Input as ExecutiveInput, Level as LogLevel, Log, Model, ModelId,
-    Output as ExecutiveOutput, ResultStatus, RevealedValues, Secret, SecretAudit,
+    DirectCreationCallback, DistantEvent, Input as ExecutiveInput, Level as LogLevel, Log, Model,
+    ModelId, Output as ExecutiveOutput, ResultStatus, RevealedValues, Secret, SecretAudit,
     SecretAuditOutcome, SecretError, SecretId, SecretSource, SecretTransmission, SecretsAccess,
     SecretsHost, TrackCreationCallback, TrackFuture, TrackId, Value, Wipe, World as ExecutiveWorld,
 };
@@ -1366,10 +1366,13 @@ impl ExecutiveWorld for World {
         self.logs_sender.send(log).await.map_err(|_| ())
     }
 
-    async fn inject_debug(&self, run_id: Uuid, data: String) -> Result<(), ()> {
-        let text = self.masking.mask(&data).into_owned();
+    async fn inject_debug(&self, run_id: Uuid, mut event: Box<dyn DistantEvent>) -> Result<(), ()> {
+        event.mask_texts(&|text| self.masking.mask(text));
         self.debug_sender
-            .send(Event::new(EventKind::Distant { run_id, text }))
+            .send(Event::new(EventKind::Distant {
+                run_id,
+                event: Arc::from(event),
+            }))
             .await
             .map_err(|_| ())
     }
@@ -1939,6 +1942,20 @@ mod tests {
 mod masking_tests {
     use super::*;
     use smol::block_on;
+    use std::{any::Any, borrow::Cow};
+
+    #[derive(Debug)]
+    struct TextEvent(String);
+
+    impl DistantEvent for TextEvent {
+        fn mask_texts(&mut self, mask: &dyn Fn(&str) -> Cow<'_, str>) {
+            self.0 = mask(&self.0).into_owned();
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
 
     #[test]
     fn remote_logs_and_debug_texts_are_masked() {
@@ -1979,7 +1996,9 @@ mod masking_tests {
             ExecutiveWorld::inject_debug(
                 &*world,
                 Uuid::new_v4(),
-                "{\"text\": \"remote-sentinel-token\"}".to_string(),
+                Box::new(TextEvent(
+                    "remote \"sentinel\"\nremote-sentinel-token".to_string(),
+                )),
             )
             .await
             .unwrap();
@@ -1990,8 +2009,9 @@ mod masking_tests {
             assert_eq!(log.message, "refused <secret \"token\">");
         }
         match world.debug_receiver.try_recv().unwrap().kind {
-            EventKind::Distant { text, .. } => {
-                assert_eq!(text, "{\"text\": \"<secret \"token\">\"}")
+            EventKind::Distant { event, .. } => {
+                let event = event.as_any().downcast_ref::<TextEvent>().unwrap();
+                assert_eq!(event.0, "remote \"sentinel\"\n<secret \"token\">")
             }
             other => panic!("distant event expected, got {:?}", other),
         }

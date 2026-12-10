@@ -22,4 +22,4 @@ use melodium_common::descriptor::Version;
 // `InputData`/`OutputData` now carry a `melodium_share::TransmissionValue` batch instead
 // of a flat `Vec<RawValue>` (ticket #116 phase F) — a wire-shape change, hence the bump,
 // same precedent as #114's framing change.
-pub static VERSION: Version = Version::new(0, 3, 0);
+pub static VERSION: Version = Version::new(0, 4, 0);

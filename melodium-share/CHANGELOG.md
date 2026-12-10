@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Breaking: `EventKind::Distant` holds the event of the distant engine (`event: Box<Event>`) instead of its JSON text. `Event` implements `DistantEvent`, masking the free texts of the event and of the events it holds (#187).
+
 ## [v0.11.0] (2026-10-15)
 
 - Adding secrets to `RawValue`, `DataType`, `DescribedType` and debug events. Secrets carry their value only when sent by value to a distant engine (`RawValue::to_wire`, `RawValue::from_wire`, `SecretValue`) (#133, #139).

@@ -1,7 +1,8 @@
 use crate::{
     descriptor::{Collection, DataType},
     executive::{
-        Context, ContinuousFuture, Input, Level, Log, ModelId, Output, Outputs, TrackFuture, Value,
+        Context, ContinuousFuture, DistantEvent, Input, Level, Log, ModelId, Output, Outputs,
+        TrackFuture, Value,
     },
 };
 use async_trait::async_trait;
@@ -35,7 +36,10 @@ pub trait World: Debug + Send + Sync {
     );
     async fn log(&self, level: Level, label: String, message: String, track_id: Option<TrackId>);
     async fn inject_log(&self, log: Log) -> Result<(), ()>;
-    async fn inject_debug(&self, run_id: Uuid, data: String) -> Result<(), ()>;
+    /// Injects a debug event produced by the distant engine running as `run_id`.
+    ///
+    /// The texts of the event are masked before it is emitted.
+    async fn inject_debug(&self, run_id: Uuid, event: Box<dyn DistantEvent>) -> Result<(), ()>;
     /// Resolves once no track is running nor pending anymore (having run at
     /// least one first), and every continuous task ended or waits the same
     /// way, independently of whether the engine will actually auto-end. Lets

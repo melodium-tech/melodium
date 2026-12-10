@@ -6,7 +6,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use melodium_common::{
     descriptor::{Identifier, Model, Treatment},
-    executive::{Context, ModelId, SecretId, TrackId, Value},
+    executive::{Context, DistantEvent, ModelId, SecretId, TrackId, Value},
 };
 use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
@@ -103,10 +103,10 @@ pub enum EventKind {
         input: TransmissionDetails,
         track_id: TrackId,
     },
+    /// Event produced by a distant engine, with the `run_id` of that engine.
     Distant {
         run_id: Uuid,
-        text: String,
-        //event: Box<Event>,
+        event: Arc<dyn DistantEvent>,
     },
     SecretRevealed {
         secret_id: SecretId,

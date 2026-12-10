@@ -1,4 +1,7 @@
-use crate::{DataType, DescribedType, Identifier, SecretPolicy, SharingError, SharingResult};
+use crate::{
+    debug::{mask_text, TextMask},
+    DataType, DescribedType, Identifier, SecretPolicy, SharingError, SharingResult,
+};
 use cbor4ii::core::utils::SliceReader;
 use melodium_common::{
     descriptor::{Collection, Entry as CommonEntry, Identifier as CommonIdentifier},
@@ -490,6 +493,49 @@ impl RawValue {
                 with_secret_wire(&wire, || self.to_value(collection))
             }
             other => other.to_value(collection),
+        }
+    }
+
+    /// Replaces the texts held by this value by their masked form.
+    ///
+    /// Only texts are masked: numbers, bytes, characters and data blobs are left as is.
+    pub(crate) fn mask_texts(&mut self, mask: TextMask<'_>) {
+        match self {
+            RawValue::String(text) => mask_text(text, mask),
+            RawValue::Vec(values) => values.iter_mut().for_each(|value| value.mask_texts(mask)),
+            RawValue::Option(value) => {
+                if let Some(value) = value {
+                    value.mask_texts(mask);
+                }
+            }
+            RawValue::Secret {
+                name: _,
+                datatype: _,
+                policy: _,
+                locator: _,
+                value,
+            } => {
+                if let Some(value) = value {
+                    value.0.mask_texts(mask);
+                }
+            }
+            RawValue::Void(_)
+            | RawValue::I8(_)
+            | RawValue::I16(_)
+            | RawValue::I32(_)
+            | RawValue::I64(_)
+            | RawValue::I128(_)
+            | RawValue::U8(_)
+            | RawValue::U16(_)
+            | RawValue::U32(_)
+            | RawValue::U64(_)
+            | RawValue::U128(_)
+            | RawValue::F32(_)
+            | RawValue::F64(_)
+            | RawValue::Bool(_)
+            | RawValue::Byte(_)
+            | RawValue::Char(_)
+            | RawValue::Data(_, _) => {}
         }
     }
 

@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Breaking: `debug::EventKind::Distant` holds the event of the distant engine instead of its JSON text, masked through `DistantEvent::mask_texts`, so masked texts no longer corrupt it and values with quotes or line breaks are found (#187).
+
 ## [v0.11.1] (2026-11-06)
 
 - Masking the values secret sources give through `masked_values` from their registration (#154).

@@ -4599,7 +4599,6 @@ dependencies = [
  "melodium-share",
  "rustls-pemfile",
  "serde",
- "serde_json",
  "smol",
  "uuid",
 ]
@@ -4735,6 +4734,7 @@ dependencies = [
  "melodium-engine",
  "serde",
  "serde_bytes",
+ "serde_json",
  "tsify",
  "uuid",
  "wasm-bindgen",

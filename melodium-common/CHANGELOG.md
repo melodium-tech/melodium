@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Breaking: `World::inject_debug` takes a `DistantEvent`, whose texts are masked by the engine, instead of a text (#187).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `SecretSource::masked_values`, values a source masks from its registration, empty by default (#154).

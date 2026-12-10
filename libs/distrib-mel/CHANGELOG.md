@@ -3,6 +3,7 @@
 
 ## [Unreleased]
 
+- Handing the debug events of distant engines to the engine as typed events instead of JSON text (#187).
 - Connecting with the TLS settings of `melodium-distribution`, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with up-to-date engines, and a classical group with older ones (#181).
 
 ## [v0.11.0] (2026-10-15)
