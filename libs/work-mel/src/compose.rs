@@ -227,6 +227,68 @@ fn socket_path(executor: &Executor, reported: &str) -> Result<String, Vec<String
     }
 }
 
+/// Gives the service of an executor container, which idles so that executors exec commands into
+/// it.
+#[cfg(any(feature = "real", test))]
+fn executor_service(
+    short_id: &str,
+    container: &crate::api::Container,
+) -> Result<Service, Vec<String>> {
+    let mut mounts = volumes::Volumes::new();
+    for mount in &container.mounts {
+        mounts.insert(
+            Mount::Volume(Volume {
+                source: Some(
+                    Identifier::new(format!("volume-custom-{}", mount.name))
+                        .map_err(|err| vec![err.to_string()])?,
+                ),
+                common: Common {
+                    target: AbsolutePath::new(mount.mount_point.clone())
+                        .map_err(|err| vec![err.to_string()])
+                        .unwrap(),
+                    read_only: false,
+                    consistency: None,
+                    extensions: [].into(),
+                },
+                volume: None,
+            })
+            .into(),
+        );
+    }
+
+    Ok(Service {
+        container_name: Some(
+            Identifier::new(format!("{short_id}-container-custom-{}", container.name))
+                .map_err(|err| vec![err.to_string()])?,
+        ),
+        hostname: Some(
+            Hostname::new(hostname(&container.name)).map_err(|err| vec![err.to_string()])?,
+        ),
+        image: Some(Image::parse(container.image.clone()).map_err(|err| vec![err.to_string()])?),
+        // The image's entrypoint is replaced, not only its command: an image whose entrypoint is
+        // a program, such as `trivy` for Trivy images, would run it with the idle line as
+        // arguments and stop at once, leaving nothing to exec into.
+        entrypoint: Some(compose_spec::service::Command::List(vec![
+            "/bin/sh".to_string(),
+            "-c".to_string(),
+            "trap : TERM INT; sleep 9999999999d & wait".to_string(),
+        ])),
+        /*cpus: Some(
+            Cpus::new(container.cpu as f64 / 1000f64).map_err(|err| vec![err.to_string()])?,
+        ),*/
+        /*mem_limit: Some(compose_spec::service::ByteValue::Megabytes(
+            container.memory as u64,
+        )),*/
+        /*storage_opt: [(
+            MapKey::new("size").map_err(|err| vec![err.to_string()])?,
+            Some(Value::parse(format!("{}M", container.storage))),
+        )]
+        .into(),*/
+        volumes: mounts,
+        ..Default::default()
+    })
+}
+
 #[cfg(feature = "real")]
 pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String>> {
     use crate::reporting::REPORTS_ENABLED;
@@ -320,59 +382,7 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
 
     let mut containers = Vec::new();
     for container in &request.containers {
-        let mut mounts = volumes::Volumes::new();
-        for mount in &container.mounts {
-            mounts.insert(
-                Mount::Volume(Volume {
-                    source: Some(
-                        Identifier::new(format!("volume-custom-{}", mount.name))
-                            .map_err(|err| vec![err.to_string()])?,
-                    ),
-                    common: Common {
-                        target: AbsolutePath::new(mount.mount_point.clone())
-                            .map_err(|err| vec![err.to_string()])
-                            .unwrap(),
-                        read_only: false,
-                        consistency: None,
-                        extensions: [].into(),
-                    },
-                    volume: None,
-                })
-                .into(),
-            );
-        }
-
-        let service = Service {
-            container_name: Some(
-                Identifier::new(format!("{short_id}-container-custom-{}", container.name))
-                    .map_err(|err| vec![err.to_string()])?,
-            ),
-            hostname: Some(
-                Hostname::new(hostname(&container.name)).map_err(|err| vec![err.to_string()])?,
-            ),
-            image: Some(
-                Image::parse(container.image.clone()).map_err(|err| vec![err.to_string()])?,
-            ),
-            command: Some(compose_spec::service::Command::List(vec![
-                "/bin/sh".to_string(),
-                "-c".to_string(),
-                "trap : TERM INT; sleep 9999999999d & wait".to_string(),
-            ])),
-            /*cpus: Some(
-                Cpus::new(container.cpu as f64 / 1000f64).map_err(|err| vec![err.to_string()])?,
-            ),*/
-            /*mem_limit: Some(compose_spec::service::ByteValue::Megabytes(
-                container.memory as u64,
-            )),*/
-            /*storage_opt: [(
-                MapKey::new("size").map_err(|err| vec![err.to_string()])?,
-                Some(Value::parse(format!("{}M", container.storage))),
-            )]
-            .into(),*/
-            volumes: mounts,
-            ..Default::default()
-        };
-        containers.push(service);
+        containers.push(executor_service(&short_id, container)?);
     }
 
     for container in &request.service_containers {
@@ -1135,5 +1145,62 @@ mod socket_tests {
     #[test]
     fn nothing_reported_is_refused() {
         assert!(socket_path(&Executor::Podman, " \n").is_err());
+    }
+}
+
+#[cfg(test)]
+mod executor_tests {
+    use super::*;
+
+    const IDLE: [&str; 3] = ["/bin/sh", "-c", "trap : TERM INT; sleep 9999999999d & wait"];
+
+    fn container() -> crate::api::Container {
+        crate::api::Container {
+            name: "scanner".to_string(),
+            image: "docker.io/aquasec/trivy:0.77.0".to_string(),
+            pull_secret: "{}".to_string(),
+            pull_secret_name: None,
+            memory: 100,
+            cpu: 100,
+            storage: 100,
+            arch: None,
+            mounts: vec![crate::api::VolumeMount {
+                name: "data".to_string(),
+                mount_point: "/mnt/data".to_string(),
+            }],
+        }
+    }
+
+    #[test]
+    fn idles_through_its_entrypoint() {
+        let service = executor_service("0123abcd", &container()).unwrap();
+
+        assert_eq!(
+            service.entrypoint,
+            Some(compose_spec::service::Command::List(
+                IDLE.iter().map(|arg| arg.to_string()).collect()
+            ))
+        );
+        // Setting the entrypoint drops the command of the image, so nothing is appended to it.
+        assert_eq!(service.command, None);
+        assert_eq!(
+            service.container_name.unwrap().as_str(),
+            "0123abcd-container-custom-scanner"
+        );
+        assert_eq!(service.volumes.len(), 1);
+    }
+
+    #[test]
+    fn entrypoint_is_given_to_compose() {
+        let service = executor_service("0123abcd", &container()).unwrap();
+        let yaml = serde_yaml::to_value(&service).unwrap();
+
+        assert_eq!(
+            yaml["entrypoint"],
+            serde_yaml::to_value(IDLE).unwrap(),
+            "{}",
+            serde_yaml::to_string(&service).unwrap()
+        );
+        assert!(yaml.get("command").is_none());
     }
 }
