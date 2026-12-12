@@ -96,6 +96,14 @@ name = "generics"
 version = "0.1.0"
 
 [[package]]
+name = "gpu_needs"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tester",
+]
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
