@@ -1168,6 +1168,7 @@ mod executor_tests {
                 name: "data".to_string(),
                 mount_point: "/mnt/data".to_string(),
             }],
+            gpu: None,
         }
     }
 
