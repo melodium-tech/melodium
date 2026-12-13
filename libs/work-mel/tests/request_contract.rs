@@ -3,7 +3,7 @@
 //! `fixtures/request.json` is shared with the API tests for `ExecutionRunRequest`,
 //! so the two hand-written copies of the contract cannot drift apart unnoticed.
 
-use work_mel::api::{Arch, ModeRequest, Request, System};
+use work_mel::api::{Arch, Gpu, ModeRequest, Request, System};
 
 const FIXTURE: &str = include_str!("fixtures/request.json");
 
@@ -21,6 +21,20 @@ fn fixture_deserializes() {
     assert_eq!(request.tags, vec!["ci", "nightly"]);
     assert_eq!(request.containers[0].arch, Some(Arch::Arm64));
     assert_eq!(request.service_containers[0].arch, None);
+    assert_eq!(
+        request.gpu,
+        Some(Gpu {
+            count: 1,
+            vendor: Some("nvidia".to_string()),
+            model: Some("L4".to_string()),
+            memory: Some(24000),
+        })
+    );
+    assert_eq!(
+        request.containers[0].gpu.as_ref().map(|gpu| gpu.count),
+        Some(2)
+    );
+    assert_eq!(request.service_containers[0].gpu, None);
 }
 
 #[test]

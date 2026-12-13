@@ -12,6 +12,7 @@ members = [
     "fs",
     "generics",
     "github_shells",
+    "gpu_needs",
     "http_client",
     "http_distributed",
     "http_javascript",
