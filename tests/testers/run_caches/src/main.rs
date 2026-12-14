@@ -921,6 +921,44 @@ fn paths_stay_within_volumes() {
     let _ = std::fs::remove_dir_all(&local);
 }
 
+/// A cache that cannot be put in place is missed, the warning naming the step that failed.
+fn failed_steps_are_named() {
+    let save = temp_file("run_caches", "save.mel", SAVE_SCRIPT);
+    let restore = temp_file("run_caches", "restore.mel", RESTORE_SCRIPT);
+    let mock = api_server();
+    let saved = volume("blocked_saved", &dependencies());
+
+    let output = run(&save, Some(&mock.address), &saved, &["--name", "cargo"]);
+    assert!(output.status.success(), "{:?}", output);
+
+    // `target` is a file: it is not removed as a directory, and the cache cannot take its place.
+    let restored = volume("blocked_restored", &[]);
+    std::fs::remove_dir_all(restored.join("target")).unwrap();
+    std::fs::write(restored.join("target"), b"kept").unwrap();
+    let output = run(
+        &restore,
+        Some(&mock.address),
+        &restored,
+        &["--name", "cargo", "--fallback", "none"],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{:?}", output);
+    assert_contains(&stdout, "cache: missed");
+    assert_contains(
+        &stdout,
+        "Cache `cargo` not restored: renaming `target.melodium-restore` to `target` failed: ",
+    );
+    assert_contains(
+        &stdout,
+        "(`target` could not be removed first: 'target' is not a directory)",
+    );
+    assert_eq!(std::fs::read(restored.join("target")).unwrap(), b"kept");
+    assert!(!restored.join("target.melodium-restore").exists());
+
+    let _ = std::fs::remove_dir_all(&saved);
+    let _ = std::fs::remove_dir_all(&restored);
+}
+
 pub fn run_cases() -> ! {
     let mut cases: Vec<(&str, fn())> = Vec::new();
     cases.push((
@@ -937,6 +975,7 @@ pub fn run_cases() -> ! {
         "tampered_archives_are_never_extracted",
         tampered_archives_are_never_extracted,
     ));
+    cases.push(("failed_steps_are_named", failed_steps_are_named));
     // The program runs `sh`.
     #[cfg(unix)]
     cases.push((
