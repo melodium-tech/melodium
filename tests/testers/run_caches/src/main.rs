@@ -922,6 +922,7 @@ fn paths_stay_within_volumes() {
 }
 
 /// A cache that cannot be put in place is missed, the warning naming the step that failed.
+#[cfg(unix)]
 fn failed_steps_are_named() {
     let save = temp_file("run_caches", "save.mel", SAVE_SCRIPT);
     let restore = temp_file("run_caches", "restore.mel", RESTORE_SCRIPT);
@@ -975,6 +976,8 @@ pub fn run_cases() -> ! {
         "tampered_archives_are_never_extracted",
         tampered_archives_are_never_extracted,
     ));
+    // Windows renames the directory over the file, restoring the cache.
+    #[cfg(unix)]
     cases.push(("failed_steps_are_named", failed_steps_are_named));
     // The program runs `sh`.
     #[cfg(unix)]
