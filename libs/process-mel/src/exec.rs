@@ -82,6 +82,12 @@ pub trait ExecutorEngine: Debug + Send + Sync {
 ///
 /// `Executor` is provided by functions, such as `|local_executor`,
 /// and is aimed to be used with the `exec` and `spawn` treatments.
+///
+/// Commands run without shell. On Windows they are started through `CreateProcess`, which looks
+/// for a command named without extension as `<name>.exe` only, ignoring `PATHEXT`: a `.bat` or
+/// `.cmd` script, such as `npm`, runs with `cmd /c` (`|command("cmd", ["/c", "npm", "ci"])`),
+/// and a PowerShell script with `powershell -File` (or `pwsh -File` where PowerShell 7 is
+/// installed).
 #[mel_data]
 pub struct Executor {
     #[serde(skip)]

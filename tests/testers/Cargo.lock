@@ -96,6 +96,13 @@ name = "generics"
 version = "0.1.0"
 
 [[package]]
+name = "github_shells"
+version = "0.1.0"
+dependencies = [
+ "tester",
+]
+
+[[package]]
 name = "gpu_needs"
 version = "0.1.0"
 dependencies = [
@@ -339,6 +346,10 @@ version = "0.1.0"
 
 [[package]]
 name = "process_distributed_logs_live"
+version = "0.1.0"
+
+[[package]]
+name = "process_distributed_output"
 version = "0.1.0"
 
 [[package]]

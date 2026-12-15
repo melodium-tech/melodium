@@ -2,6 +2,7 @@
 
 use crate::filesystem::*;
 use async_trait::async_trait;
+use cap_fs_ext::{DirExt, SystemTimeSpec};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
 use futures::{AsyncReadExt, AsyncWriteExt};
@@ -381,11 +382,16 @@ impl FileSystemEngine for RootedFileSystemEngine {
             if file_type.is_symlink() {
                 return Ok(());
             }
-            // Times first, as the mode could forbid opening the entry.
+            // Times first, as the mode could forbid reaching the entry. They need an entry
+            // opened for writing on Windows, which `set_times` does, directories included.
             if let Some(modified) = modified {
-                dir.open_with(&path, OpenOptions::new().read(true))?
-                    .into_std()
-                    .set_modified(modified)?;
+                dir.set_times(
+                    &path,
+                    None,
+                    Some(SystemTimeSpec::Absolute(
+                        cap_std::time::SystemTime::from_std(modified),
+                    )),
+                )?;
             }
             if let Some(mode) = mode {
                 set_mode(dir, &path, mode)?;
@@ -790,6 +796,39 @@ mod tests {
         block_on(engine.remove("out", false)).unwrap();
         block_on(engine.remove("abs", true)).unwrap();
         assert!(fixture.outside.join("secret").exists());
+    }
+
+    /// As caches are restored: a directory is written and given its times, then takes the place
+    /// of another one, which works on every system, Windows included.
+    #[test]
+    fn written_directories_replace_others() {
+        let fixture = Fixture::new("replace");
+        let engine = fixture.engine();
+        std::fs::create_dir_all(fixture.root.join("staging/sub")).unwrap();
+        std::fs::create_dir_all(fixture.root.join("target/old")).unwrap();
+        std::fs::write(fixture.root.join("target/old/file"), b"old").unwrap();
+        write(&engine, "staging/sub/file", b"new").unwrap();
+
+        let modified = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        for path in ["staging/sub/file", "staging/sub", "staging"] {
+            block_on(engine.set_metadata(path, Some(0o755), Some(modified))).unwrap();
+        }
+        block_on(engine.remove("target", true)).unwrap();
+        block_on(engine.rename("staging", "target")).unwrap();
+
+        assert!(!fixture.root.join("staging").exists());
+        assert!(!fixture.root.join("target/old").exists());
+        assert_eq!(
+            std::fs::read(fixture.root.join("target/sub/file")).unwrap(),
+            b"new"
+        );
+        for path in ["target/sub/file", "target/sub"] {
+            assert_eq!(
+                block_on(engine.metadata(path)).unwrap().modified,
+                Some(modified),
+                "{path}"
+            );
+        }
     }
 
     #[test]
