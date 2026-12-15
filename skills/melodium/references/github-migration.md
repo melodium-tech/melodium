@@ -142,7 +142,7 @@ The step automatically updates `steps.<name>` in the `contexts` engine with `con
 
 ### Shell default
 
-On Unix, the default shell is `bash -xe`. On Windows, `pwsh`. Supported values: `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd`.
+On Unix, the default shell is `bash -xe`. On Windows, `pwsh`, or Windows PowerShell (`powershell`) where `pwsh` isn't in `PATH`, as on Windows Server. Supported values: `bash`, `sh`, `pwsh`, `powershell`, `python`, `cmd`.
 
 ---
 

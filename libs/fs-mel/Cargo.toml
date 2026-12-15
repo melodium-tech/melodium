@@ -22,6 +22,7 @@ async-fs = "2.2"
 async-trait = "0.1.71"
 async-walkdir = "2.0"
 blocking = { version = "1.6", optional = true }
+cap-fs-ext = { version = "4.0", optional = true }
 cap-std = { version = "4.0", optional = true }
 futures = "0.3.28"
 melodium-core = { path = "../../melodium-core", version = "0.11.1" }
@@ -33,7 +34,7 @@ tar = { version = "0.4", default-features = false }
 [features]
 mock = []
 plugin = []
-real = ["blocking", "cap-std"]
+real = ["blocking", "cap-fs-ext", "cap-std"]
 "docs.rs" = ["mock", "std-mel/docs.rs"]
 
 [package.metadata.docs.rs]

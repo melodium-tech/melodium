@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Setting modification times with write access on Windows, which needs it: `fs/archive::untar` on a rooted file system, such as a volume, failed on Windows with "Access is denied", directories never getting their times. Errors of `untar` name the entry they are about (#190).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `fs/archive::tar` and `fs/archive::untar`, archiving a directory of any file system into a tar stream and extracting one while the data flows, archives being deterministic (entries sorted, mode and modification time kept, owner 0), links kept as links and never followed, and extraction never writing out of its target, which it creates (#159).
