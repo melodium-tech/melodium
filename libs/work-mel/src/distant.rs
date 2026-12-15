@@ -372,6 +372,7 @@ impl DistantEngine {
 /// - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 /// - `edition`: edition of the Mélodium engine the worker must rely on (`standard`, `desktop`, `container`, ...), can be none if nothing specific is required (any edition suits). It is not the container image, which is defined by the distribution requested in `system`; Compose runs the `standard` and `container` editions on an Alpine image, and edition only matters on container targets, workers on virtual machines satisfy any edition;
 /// - `system`: what the worker must run on, either an operating system built with `|linux`, `|windows`, `|macos`, `|freebsd` and the other `work/resources/system` functions, or one exact machine image built with `|image` (a name resolved by whatever spawns the worker, never a container image); none if nothing specific is required, like for `arch`;
+/// - `gpu`: GPUs dedicated to the Mélodium engine itself, built with `work/resources::|gpu`, `|gpu_model` or `|gpu_spec`; none if the engine needs no GPU. Containers declare their own with `|container_with_gpu` and `|service_container_with_gpu`;
 ///
 /// - `containers`: list of containers to instanciate alongside Mélodium engine as executors;
 /// - `service_containers`: list of containers to instanciate alongside Mélodium engine as services;
@@ -387,6 +388,43 @@ impl DistantEngine {
 /// ## Source
 ///
 /// The program knows what it checked out, so it declares the source with the request. api.melodium.tech records it on the run of the worker, as the claim of the program (the `program` origin), and in the provenance it signs for the run. Runs started by the worker need nothing: a run inherits the source of its root run when that one has one, a claim that differs being kept next to it and flagged. Runs launched by jobs will get their source from their trigger instead, recorded by the platform.
+///
+/// ## GPUs
+///
+/// The engine declares the GPUs it needs with `gpu`, and each container its own with `|container_with_gpu` or `|service_container_with_gpu`:
+///
+/// - counts add up across the engine and its containers: an engine needing 1 GPU and a container needing 2 make a worker with 3 GPUs;
+/// - each GPU is dedicated to whoever declared it, the engine or one container;
+/// - all the GPU needs of one request must fit one machine, so one GPU model: needs naming different vendors or models are refused.
+///
+/// Example, a container with one L4 GPU, the engine needing none:
+///
+/// ```melodium
+/// use std/engine/util::startup
+/// use std/engine/log::logErrors
+/// use work/distant::DistantEngine
+/// use work/distant::distant
+/// use work/resources::|container
+/// use work/resources::|container_with_gpu
+/// use work/resources::|gpu_model
+///
+/// treatment main()
+///   model engine: DistantEngine()
+/// {
+///     startup()
+///     request: distant[distant_engine=engine](
+///         max_duration=3600, memory=1000, cpu=1000, storage=1000,
+///         edition=_, arch=_, volumes=[], service_containers=[], tags=[],
+///         containers=[|container_with_gpu(
+///             |container("torch", 8000, 2000, 20000, _, [], "pytorch/pytorch", _),
+///             |gpu_model(1, "L4")
+///         )]
+///     )
+///     startup.trigger -> request.trigger
+///     logRequestErrors: logErrors(label="distant")
+///     request.errors -> logRequestErrors.messages
+/// }
+/// ```
 ///
 /// ## Secrets of containers
 ///
@@ -412,6 +450,7 @@ impl DistantEngine {
 /// | `edition` (optional) | none, `standard`, `container` | `desktop`, `webassembly`, `mock` |
 /// | `system` (optional) | none, `\|linux()`, `\|linux_distribution("alpine")` | `\|linux_distribution("ubuntu")`, `\|linux_distribution_version("alpine", "3.20")`, `\|windows()`, `\|image("nixos-ci")` |
 /// | `arch` (optional) | none, the architecture of this machine | any other architecture |
+/// | GPUs (`gpu`, `\|container_with_gpu`, `\|service_container_with_gpu`) | none | any GPU need, not supported yet |
 /// | secrets of containers | given by value | stored on api.melodium.tech (`api:`) |
 /// | `tags` | anything | never refused |
 ///
@@ -459,6 +498,7 @@ impl DistantEngine {
     output errors Stream<string>
     secrets_access
     default system none
+    default gpu none
     default source none
 )]
 pub async fn distant(
@@ -469,6 +509,7 @@ pub async fn distant(
     edition: Option<string>,
     arch: Option<Arch>,
     system: Option<System>,
+    gpu: Option<Gpu>,
     volumes: Vec<Volume>,
     containers: Vec<Container>,
     service_containers: Vec<ServiceContainer>,
@@ -555,6 +596,7 @@ pub async fn distant(
         storage: Some(storage),
         arch: arch.map(|arch| arch.0),
         system: api::SystemRequest(system.map(|system| system.0.clone())),
+        gpu: gpu.map(|gpu| gpu.0.clone()),
         volumes: volumes.into_iter().map(|vol| vol.0.clone()).collect(),
         containers: request_containers,
         service_containers: request_service_containers,

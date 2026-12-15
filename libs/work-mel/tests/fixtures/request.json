@@ -19,6 +19,12 @@
     "distribution": "nixos",
     "version": "25.05"
   },
+  "gpu": {
+    "count": 1,
+    "vendor": "nvidia",
+    "model": "L4",
+    "memory": 24000
+  },
   "volumes": [
     {
       "name": "shared",
@@ -40,7 +46,13 @@
           "name": "shared",
           "mount_point": "/shared"
         }
-      ]
+      ],
+      "gpu": {
+        "count": 2,
+        "vendor": null,
+        "model": "L4",
+        "memory": null
+      }
     }
   ],
   "service_containers": [

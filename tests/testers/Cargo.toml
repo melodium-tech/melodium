@@ -11,6 +11,7 @@ members = [
     "distribution_refusals",
     "fs",
     "generics",
+    "gpu_needs",
     "http_client",
     "http_distributed",
     "http_javascript",

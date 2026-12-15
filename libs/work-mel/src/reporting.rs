@@ -110,6 +110,7 @@ pub async fn request_reporting(
                 storage: None,
                 arch: None,
                 system: Default::default(),
+                gpu: None,
                 volumes: vec![],
                 containers: vec![],
                 service_containers: vec![],

@@ -561,7 +561,7 @@ setupRunner[dispatcher=dispatcher, runner=runner](
 | Function | System |
 |---|---|
 | `\|linux()`, `\|linux_distribution(name)`, `\|linux_distribution_version(name, version)` | Linux; the distribution is the `ID` of `/etc/os-release` (`"ubuntu"`, `"debian"`, `"nixos"`, ...) and the version its `VERSION_ID` (`"24.04"`) |
-| `\|windows()`, `\|windows_version(version)` | Windows (`"2022"`) |
+| `\|windows()`, `\|windows_version(version)`, `\|windows_distribution(name)`, `\|windows_distribution_version(name, version)` | Windows; the distribution is the installation type (`"server"` for Desktop Experience, `"server-core"`, `"client"`) and the version `"2022"` |
 | `\|macos()`, `\|macos_version(version)` | macOS (`"15"`) |
 | `\|freebsd()`, `\|openbsd()`, `\|netbsd()` | BSD systems |
 | `\|solaris()`, `\|illumos()`, `\|aix()`, `\|ibmi()`, `\|zos()` | Other Unix and mainframe systems |
