@@ -1,24 +1,23 @@
 #!/usr/bin/env melodium
 #! name = process_unconnected_stderr
-#! version = 0.1.0
+#! version = 0.11.1
 #! require = std:0.11.1 process:0.11.1
 
 use std/engine/util::startup
+use std/flow::close
 use process/command::|command
 use process/local::spawnOnce
-use std/flow::close
 
-// Spawns a command writing on its standard error over time while its standard error
-// output is not connected. The command must run to its end (writing `done` in `result.txt`)
-// instead of being killed by its own output.
-treatment main(const work: Option<string> = _)
+// Runs `program` with `arguments`, its standard error output left unconnected. The command
+// must run to its end instead of being killed by its own output.
+treatment main(const program: string, const arguments: Vec<string>)
 {
-    spawn: spawnOnce(command=|command("sh", ["-c", "i=0; while [ $i -lt 5 ]; do echo trace >&2; sleep 0.1; i=$((i+1)); done; echo done > result.txt"]))
     startup()
+    spawn: spawnOnce(command=|command(program, arguments))
 
     // stdin must be satisfied: close it straight away, the command does not read it.
     closeStdin: close<byte>()
 
-    startup.trigger ------> spawn.launch
+    startup.trigger -> spawn.launch
     startup.trigger -> closeStdin.trigger,closed -> spawn.stdin
 }

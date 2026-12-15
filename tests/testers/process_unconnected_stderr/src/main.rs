@@ -1,44 +1,51 @@
-use std::path::Path;
-use std::process::{exit, Command};
+//! A command writing on its standard error output, left unconnected, runs to its end: what it
+//! writes there is discarded, and its pipe stays open rather than making its next write fail
+//! (SIGPIPE on Unix, broken pipe on Windows).
+//!
+//! The command writes on its standard error output several times, a while apart, then writes
+//! `done` in a file. On Windows it is run by `cmd`, elsewhere by `sh`.
 
-const FILENAME: &str = "result.txt";
-const EXPECTED_CONTENT: &str = "done";
+use tester::{cases, melodium};
+
+const MARKER: &str = "unconnected_stderr.log";
+
+/// The command, as Mélodium literals of its program and arguments.
+fn command() -> (&'static str, &'static str) {
+    if cfg!(windows) {
+        (
+            r#""cmd""#,
+            r#"["/c", "echo trace 1>&2& ping -n 2 127.0.0.1 >nul& echo trace 1>&2& ping -n 2 127.0.0.1 >nul& echo trace 1>&2& echo done>unconnected_stderr.log"]"#,
+        )
+    } else {
+        (
+            r#""sh""#,
+            r#"["-c", "for i in 1 2 3 4 5; do echo trace $i >&2; sleep 0.1; done; echo done > unconnected_stderr.log"]"#,
+        )
+    }
+}
 
 fn main() {
-    // The `.mel` file and its output live in the `tests` directory, as for the other tests.
-    let tests_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let result_path = tests_dir.join(FILENAME);
+    cases(&[("unconnected_stderr", unconnected_stderr)])
+}
 
-    let mut melodium = Command::new("melodium")
-        .arg("run")
-        .arg("process_unconnected_stderr.mel")
-        .current_dir(&tests_dir)
-        .spawn()
-        .expect("failed to launch Mélodium executable");
-
-    match melodium.wait() {
-        Ok(status) if status.success() => {}
-        Ok(status) => {
-            eprintln!("Melodium exited with {:?}", status.code());
-            exit(status.code().unwrap_or(1));
-        }
-        Err(err) => {
-            eprintln!("Execution error: {err}");
-            exit(1);
-        }
+fn unconnected_stderr() {
+    let _ = std::fs::remove_file(MARKER);
+    let (program, arguments) = command();
+    let status = melodium()
+        .args(["run", "--parse-arguments", "process_unconnected_stderr.mel"])
+        .args(["--program", program])
+        .args(["--arguments", arguments])
+        .status()
+        .unwrap();
+    let content = std::fs::read_to_string(MARKER);
+    let _ = std::fs::remove_file(MARKER);
+    assert!(status.success(), "melodium exited with {status}");
+    match content {
+        Ok(content) => assert_eq!(
+            content.trim(),
+            "done",
+            "command did not reach its end: {MARKER} contains {content:?}"
+        ),
+        Err(err) => panic!("command did not reach its end: cannot read {MARKER}: {err}"),
     }
-
-    match std::fs::read_to_string(&result_path) {
-        Ok(content) if content.trim() == EXPECTED_CONTENT => {}
-        Ok(content) => {
-            eprintln!("Command did not reach its end: {FILENAME} contains {content:?}");
-            exit(1);
-        }
-        Err(err) => {
-            eprintln!("Command did not reach its end: cannot read {FILENAME}: {err}");
-            exit(1);
-        }
-    }
-
-    let _ = std::fs::remove_file(&result_path);
 }

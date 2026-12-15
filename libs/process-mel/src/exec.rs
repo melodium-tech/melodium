@@ -318,6 +318,7 @@ pub async fn exec_terminable() {
 ///
 /// `stdin` corresponds to standard input of the related process, `stdout` to the standard output,
 /// and `stderr` to the standard error output.
+/// What the process writes on an output left unconnected is discarded.
 ///
 /// When the execution finishes, `finished` is emitted, regardless of the execution or command status.
 /// `completed` is emitted if the command execution went right from executor perspective
@@ -450,6 +451,7 @@ pub async fn spawn_one_terminable() {
 ///
 /// `stdout` corresponds to the standard output,
 /// and `stderr` to the standard error output.
+/// What the process writes on an output left unconnected is discarded.
 ///
 /// When the execution finishes, `finished` is emitted, regardless of the execution or command status.
 /// `completed` is emitted if the command execution went right from executor perspective
