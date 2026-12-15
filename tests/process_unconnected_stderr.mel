@@ -1,0 +1,23 @@
+#!/usr/bin/env melodium
+#! name = process_unconnected_stderr
+#! version = 0.11.1
+#! require = std:0.11.1 process:0.11.1
+
+use std/engine/util::startup
+use std/flow::close
+use process/command::|command
+use process/local::spawnOnce
+
+// Runs `program` with `arguments`, its standard error output left unconnected. The command
+// must run to its end instead of being killed by its own output.
+treatment main(const program: string, const arguments: Vec<string>)
+{
+    startup()
+    spawn: spawnOnce(command=|command(program, arguments))
+
+    // stdin must be satisfied: close it straight away, the command does not read it.
+    closeStdin: close<byte>()
+
+    startup.trigger -> spawn.launch
+    startup.trigger -> closeStdin.trigger,closed -> spawn.stdin
+}
