@@ -31,6 +31,9 @@ pub struct Request {
     /// System the worker must run, as `"os": {...}` or `"image": "..."` in the JSON.
     #[serde(flatten)]
     pub system: SystemRequest,
+    /// GPUs dedicated to the engine, none when it needs no GPU.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<Gpu>,
     pub volumes: Vec<Volume>,
     pub containers: Vec<Container>,
     pub service_containers: Vec<ServiceContainer>,
@@ -39,6 +42,45 @@ pub struct Request {
     pub parent_id: Option<Uuid>,
     #[serde(default)]
     pub local_exec: bool,
+    /// The source the run builds from, as the program declares it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+}
+
+/// The source a run builds from: a repository, a revision, a reference and a path in it, and who
+/// says so.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    /// Where the repository is, as its clone URL or its project path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// The commit, or whatever identifies the content exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    /// The branch or tag the revision was taken from (`refs/heads/main`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// The program's path in the repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub origin: SourceOrigin,
+}
+
+/// Who says what the source of a run is. Run requests only ever claim `program`; the platform
+/// records the other origins itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceOrigin {
+    /// A verified trigger (a webhook, an API call, a schedule) the platform received.
+    Trigger,
+    /// The version of a job the platform hosts.
+    JobVersion,
+    /// The program itself, as declared in its run request.
+    #[default]
+    Program,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -286,6 +328,42 @@ impl std::fmt::Display for OsFamily {
     }
 }
 
+/// GPUs needed by the engine of a worker, or by one of its containers.
+///
+/// GPUs are dedicated to whoever declares them, counts add up across the engine and its containers,
+/// and all the GPU needs of one request must fit one machine, so one GPU model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gpu {
+    /// Number of GPUs, at least 1.
+    pub count: u32,
+    /// Vendor, for example `nvidia`, compared case-insensitively.
+    pub vendor: Option<String>,
+    /// Model, for example `L4`, compared case-insensitively.
+    pub model: Option<String>,
+    /// Minimum memory of each GPU, in megabytes.
+    pub memory: Option<u32>,
+}
+
+impl std::fmt::Display for Gpu {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.count)?;
+        if let Some(vendor) = &self.vendor {
+            write!(f, " {vendor}")?;
+        }
+        if let Some(model) = &self.model {
+            write!(f, " {model}")?;
+        }
+        write!(f, " {}", if self.count == 1 { "GPU" } else { "GPUs" })?;
+        if let Some(memory) = self.memory {
+            write!(f, " of at least {memory} MB")?;
+            if self.count != 1 {
+                write!(f, " each")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Volume {
     pub name: String,
@@ -307,6 +385,9 @@ pub struct Container {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arch: Option<Arch>,
     pub mounts: Vec<VolumeMount>,
+    /// GPUs dedicated to the container, none when it needs no GPU.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<Gpu>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -324,6 +405,9 @@ pub struct ServiceContainer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arch: Option<Arch>,
     pub mounts: Vec<VolumeMount>,
+    /// GPUs dedicated to the container, none when it needs no GPU.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<Gpu>,
     pub env: HashMap<String, String>,
     /// Variables given by the secrets stored on api.melodium.tech, by variable name, given at boot.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -399,6 +483,7 @@ mod tests {
             storage: None,
             arch: None,
             system: SystemRequest(None),
+            gpu: None,
             volumes: vec![],
             containers: vec![],
             service_containers: vec![],
@@ -406,7 +491,34 @@ mod tests {
             group_id: None,
             parent_id: None,
             local_exec: false,
+            source: None,
         }
+    }
+
+    #[test]
+    fn source_serialization() {
+        let mut request = request();
+        let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("source").is_none());
+
+        request.source = Some(Source {
+            repository: Some("https://gitlab.com/melodium/melodium.git".to_string()),
+            revision: Some("1f316f6c".to_string()),
+            reference: None,
+            path: None,
+            origin: SourceOrigin::Program,
+        });
+        let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(
+            json["source"],
+            serde_json::json!({
+                "repository": "https://gitlab.com/melodium/melodium.git",
+                "revision": "1f316f6c",
+                "origin": "program"
+            })
+        );
+        let unknown: Source = serde_json::from_str(r#"{"origin": "satellite"}"#).unwrap();
+        assert_eq!(unknown.origin, SourceOrigin::Unknown);
     }
 
     #[test]
@@ -469,6 +581,74 @@ mod tests {
         json["os"] = serde_json::json!({"family": "linux"});
         json["image"] = serde_json::json!("nixos-ci");
         assert!(serde_json::from_value::<Request>(json).is_err());
+    }
+
+    #[test]
+    fn gpu_serialization() {
+        let mut request = request();
+        let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("gpu").is_none());
+
+        request.gpu = Some(Gpu {
+            count: 1,
+            vendor: Some("nvidia".to_string()),
+            model: Some("L4".to_string()),
+            memory: Some(24000),
+        });
+        request.containers.push(Container {
+            name: "torch".to_string(),
+            image: "pytorch/pytorch".to_string(),
+            pull_secret: "{}".to_string(),
+            pull_secret_name: None,
+            memory: 8000,
+            cpu: 2000,
+            storage: 20000,
+            arch: None,
+            mounts: vec![],
+            gpu: Some(Gpu {
+                count: 2,
+                vendor: None,
+                model: None,
+                memory: None,
+            }),
+        });
+        let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(
+            json["gpu"],
+            serde_json::json!({"count": 1, "vendor": "nvidia", "model": "L4", "memory": 24000})
+        );
+        assert_eq!(
+            json["containers"][0]["gpu"],
+            serde_json::json!({"count": 2, "vendor": null, "model": null, "memory": null})
+        );
+
+        let back: Request = serde_json::from_value(json).unwrap();
+        assert_eq!(back.gpu, request.gpu);
+        assert_eq!(back.containers[0].gpu, request.containers[0].gpu);
+    }
+
+    #[test]
+    fn gpu_display() {
+        let mut gpu = Gpu {
+            count: 1,
+            vendor: None,
+            model: None,
+            memory: None,
+        };
+        assert_eq!(gpu.to_string(), "1 GPU");
+        gpu.count = 2;
+        gpu.model = Some("L4".to_string());
+        assert_eq!(gpu.to_string(), "2 L4 GPUs");
+        gpu.count = 1;
+        gpu.memory = Some(16000);
+        assert_eq!(gpu.to_string(), "1 L4 GPU of at least 16000 MB");
+        gpu.count = 2;
+        gpu.vendor = Some("nvidia".to_string());
+        gpu.memory = Some(24000);
+        assert_eq!(
+            gpu.to_string(),
+            "2 nvidia L4 GPUs of at least 24000 MB each"
+        );
     }
 
     #[test]

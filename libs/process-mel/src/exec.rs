@@ -1,9 +1,21 @@
 use crate::{command::*, environment::*};
 use async_trait::async_trait;
 use core::pin::Pin;
+use melodium_core::common::executive::{SendResult, TransmissionError};
 use melodium_core::*;
 use melodium_macro::{mel_data, mel_treatment};
 use std::{fmt::Debug, future::Future, sync::Arc};
+
+/// Result of sending a process output chunk to the `spawn` treatment outputs.
+///
+/// An output nobody connected behaves as `/dev/null`: its `NoReceiver` error is discarded so the
+/// process keeps running. Any other error (receivers closed) still stops the reading.
+fn discard_unconnected(result: SendResult) -> Result<(), ()> {
+    match result {
+        Ok(()) | Err(TransmissionError::NoReceiver) => Ok(()),
+        Err(_) => Err(()),
+    }
+}
 
 pub type OnceTriggerCall<'a> =
     Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send + Sync + 'a>;
@@ -82,6 +94,12 @@ pub trait ExecutorEngine: Debug + Send + Sync {
 ///
 /// `Executor` is provided by functions, such as `|local_executor`,
 /// and is aimed to be used with the `exec` and `spawn` treatments.
+///
+/// Commands run without shell. On Windows they are started through `CreateProcess`, which looks
+/// for a command named without extension as `<name>.exe` only, ignoring `PATHEXT`: a `.bat` or
+/// `.cmd` script, such as `npm`, runs with `cmd /c` (`|command("cmd", ["/c", "npm", "ci"])`),
+/// and a PowerShell script with `powershell -File` (or `pwsh -File` where PowerShell 7 is
+/// installed).
 #[mel_data]
 pub struct Executor {
     #[serde(skip)]
@@ -300,6 +318,7 @@ pub async fn exec_terminable() {
 ///
 /// `stdin` corresponds to standard input of the related process, `stdout` to the standard output,
 /// and `stderr` to the standard error output.
+/// What the process writes on an output left unconnected is discarded.
 ///
 /// When the execution finishes, `finished` is emitted, regardless of the execution or command status.
 /// `completed` is emitted if the command execution went right from executor perspective
@@ -400,10 +419,7 @@ pub async fn spawn_one_terminable() {
                 }),
                 Box::new(|data: VecDeque<u8>| {
                     Box::pin(async {
-                        stdout
-                            .send_many(TransmissionValue::Byte(data))
-                            .await
-                            .map_err(|_| ())
+                        discard_unconnected(stdout.send_many(TransmissionValue::Byte(data)).await)
                     })
                 }),
                 Box::new(|| {
@@ -413,10 +429,7 @@ pub async fn spawn_one_terminable() {
                 }),
                 Box::new(|data: VecDeque<u8>| {
                     Box::pin(async {
-                        stderr
-                            .send_many(TransmissionValue::Byte(data))
-                            .await
-                            .map_err(|_| ())
+                        discard_unconnected(stderr.send_many(TransmissionValue::Byte(data)).await)
                     })
                 }),
                 Box::new(|| {
@@ -438,6 +451,7 @@ pub async fn spawn_one_terminable() {
 ///
 /// `stdout` corresponds to the standard output,
 /// and `stderr` to the standard error output.
+/// What the process writes on an output left unconnected is discarded.
 ///
 /// When the execution finishes, `finished` is emitted, regardless of the execution or command status.
 /// `completed` is emitted if the command execution went right from executor perspective
@@ -540,19 +554,17 @@ pub async fn spawn_terminable() {
                     }),
                     Box::new(|data: VecDeque<u8>| {
                         Box::pin(async {
-                            stdout
-                                .send_many(TransmissionValue::Byte(data))
-                                .await
-                                .map_err(|_| ())
+                            discard_unconnected(
+                                stdout.send_many(TransmissionValue::Byte(data)).await,
+                            )
                         })
                     }),
                     Box::new(|| Box::pin(async {})),
                     Box::new(|data: VecDeque<u8>| {
                         Box::pin(async {
-                            stderr
-                                .send_many(TransmissionValue::Byte(data))
-                                .await
-                                .map_err(|_| ())
+                            discard_unconnected(
+                                stderr.send_many(TransmissionValue::Byte(data)).await,
+                            )
                         })
                     }),
                     Box::new(|| Box::pin(async {})),

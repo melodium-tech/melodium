@@ -29,7 +29,7 @@ zeroize = "1.9"
 [features]
 mock = []
 plugin = []
-real = ["sqlx/runtime-smol", "sqlx/postgres", "sqlx/mysql", "sqlx/tls-rustls"]
+real = ["sqlx/runtime-smol", "sqlx/postgres", "sqlx/mysql", "sqlx/tls-rustls-aws-lc-rs"]
 "docs.rs" = ["mock", "std-mel/docs.rs"]
 
 [package.metadata.docs.rs]

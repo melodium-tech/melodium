@@ -96,6 +96,21 @@ name = "generics"
 version = "0.1.0"
 
 [[package]]
+name = "github_shells"
+version = "0.1.0"
+dependencies = [
+ "tester",
+]
+
+[[package]]
+name = "gpu_needs"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tester",
+]
+
+[[package]]
 name = "http"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -334,6 +349,10 @@ name = "process_distributed_logs_live"
 version = "0.1.0"
 
 [[package]]
+name = "process_distributed_output"
+version = "0.1.0"
+
+[[package]]
 name = "process_distributed_slow"
 version = "0.1.0"
 
@@ -342,6 +361,13 @@ name = "process_secrets"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tester",
+]
+
+[[package]]
+name = "process_unconnected_stderr"
+version = "0.1.0"
+dependencies = [
  "tester",
 ]
 
@@ -372,6 +398,14 @@ dependencies = [
 
 [[package]]
 name = "run_caches"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tester",
+]
+
+[[package]]
+name = "run_source"
 version = "0.1.0"
 dependencies = [
  "serde_json",

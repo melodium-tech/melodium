@@ -12,8 +12,12 @@ variables:
 
 workflow:
   rules:
+    # With an open MR, the MR pipeline runs.
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    # Branch pushes with an open MR would duplicate the MR pipeline.
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
       when: never
+    # Branches without MR, tags, schedules, manual and API runs.
     - when: always
 
 stages:

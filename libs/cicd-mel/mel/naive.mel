@@ -36,6 +36,7 @@ use work/resources::|volume
 use work/resources::|mount
 use work/resources::ServiceContainer
 use work/resources/arch::Arch
+use work/resources/source::Source
 use root/artifact::Artifact
 use root/cache::Cache
 use root/cache::|cache_name
@@ -210,6 +211,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -244,6 +246,7 @@ treatment simpleStep[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -289,6 +292,7 @@ treatment simpleStep[dispatcher: CicdDispatchEngine](
         arch=arch,
         max_duration=max_duration,
         tags=tags,
+        source=source,
         service_containers=service_containers,
         image=image,
         pull_secret=pull_secret,
@@ -340,6 +344,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -374,6 +379,7 @@ treatment simpleStepCached[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -420,6 +426,7 @@ treatment simpleStepCached[dispatcher: CicdDispatchEngine](
         arch=arch,
         max_duration=max_duration,
         tags=tags,
+        source=source,
         service_containers=service_containers,
         image=image,
         pull_secret=pull_secret,
@@ -473,6 +480,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -507,6 +515,7 @@ treatment simpleStepTerminable[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -553,6 +562,7 @@ treatment simpleStepTerminable[dispatcher: CicdDispatchEngine](
         arch=arch,
         max_duration=max_duration,
         tags=tags,
+        source=source,
         service_containers=service_containers,
         image=image,
         pull_secret=pull_secret,
@@ -606,6 +616,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -640,6 +651,7 @@ treatment simpleStepTerminableCached[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -693,7 +705,8 @@ treatment simpleStepTerminableCached[dispatcher: CicdDispatchEngine](
             |container(name, memory, cpu, |max<u32>(storage, |unwrap_or<u32>(out_storage, |div<u32>(storage, 10))), arch, [|mount("data", "/mnt/data")], image, pull_secret)
         ],
         service_containers=service_containers,
-        tags=tags
+        tags=tags,
+        source=source
     )
     stepOnTerminableCached[runner=runner](
         name=name,
@@ -771,6 +784,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -805,6 +819,7 @@ treatment simpleStepWithInput[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -851,6 +866,7 @@ treatment simpleStepWithInput[dispatcher: CicdDispatchEngine](
         arch=arch,
         max_duration=max_duration,
         tags=tags,
+        source=source,
         service_containers=service_containers,
         image=image,
         pull_secret=pull_secret,
@@ -904,6 +920,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -938,6 +955,7 @@ treatment simpleStepWithInputCached[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -985,6 +1003,7 @@ treatment simpleStepWithInputCached[dispatcher: CicdDispatchEngine](
         arch=arch,
         max_duration=max_duration,
         tags=tags,
+        source=source,
         service_containers=service_containers,
         image=image,
         pull_secret=pull_secret,
@@ -1039,6 +1058,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -1073,6 +1093,7 @@ treatment simpleStepTerminableWithInput[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -1121,6 +1142,7 @@ treatment simpleStepTerminableWithInput[dispatcher: CicdDispatchEngine](
         arch=arch,
         max_duration=max_duration,
         tags=tags,
+        source=source,
         service_containers=service_containers,
         image=image,
         pull_secret=pull_secret,
@@ -1176,6 +1198,7 @@ The runner configuration values are:
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
 - `max_duration`: maximum duration for which the worker will be effective, in seconds;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
+- `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 - `service_containers`: list of containers to instanciate alongside main container.
 
@@ -1210,6 +1233,7 @@ treatment simpleStepTerminableWithInputCached[dispatcher: CicdDispatchEngine](
     arch: Option<Arch> = _,
     max_duration: u32 = 3600,
     tags: Vec<string> = [],
+    source: Option<Source> = _,
     service_containers: Vec<ServiceContainer> = [],
     image: string,
     pull_secret: Option<Secret<string>> = _,
@@ -1265,7 +1289,8 @@ treatment simpleStepTerminableWithInputCached[dispatcher: CicdDispatchEngine](
             |container(name, memory, cpu, |max<u32>(storage, |unwrap_or<u32>(out_storage, |div<u32>(storage, 10))), arch, [|mount("data", "/mnt/data")], image, pull_secret)
         ],
         service_containers=service_containers,
-        tags=tags
+        tags=tags,
+        source=source
     )
     stepOnTerminableWithInputCached[runner=runner](
         name=name,

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Making aws-lc-rs the default crypto provider for TLS, instead of ring: distribution, HTTP, package, database, Kubernetes and Vault connections negotiate the hybrid post-quantum X25519MLKEM768 key exchange with peers offering it, such as up-to-date engines on distribution connections, and a classical group otherwise. Engines of both versions keep connecting to each other (#181).
 - `melodium dist` keeps accepting connections until one sends a valid, accepted ask of distribution, or `--wait` runs out; refused attempts (wrong key, group or versions, failed or stalled TLS handshake, anything else sent) are logged with their address and reason and closed, and each pending connection has a short timeout for its handshake and first message, so a port scanner or a health check neither ends the worker nor delays the engine meant to connect. A `--wait` timeout with nobody connecting now exits with a non-zero code, as the launch failure it is (#171).
 - `melodium dist` tells on its output and in its `--logs` file where it listens, the connection it accepted, the launch of the distribution, and the `--wait` timeout; a port already taken, or a certificate and key that cannot be used, is logged and exits with an error instead of panicking (#122).
 

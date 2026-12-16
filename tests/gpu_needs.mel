@@ -1,0 +1,44 @@
+#!/usr/bin/env melodium
+#! name = gpu_needs
+#! version = 0.1.0
+#! require = std:0.11.1 cicd:0.11.1 work:0.11.1
+
+use std/engine/util::startup
+use std/ops/option::|wrap
+use cicd/runners::CicdDispatchEngine
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::setupRunner
+use work/resources::Gpu
+use work/resources::|container
+use work/resources::|container_with_gpu
+use work/resources::|service_container
+use work/resources::|service_container_with_gpu
+use work/resources::|gpu
+use work/resources::|gpu_model
+use work/resources::|gpu_spec
+
+// Asks for a runner whose engine and containers need GPUs.
+treatment main(const api_url: string)
+  model dispatcher: CicdDispatchEngine(location="api", api_url=|wrap<string>(api_url), api_token="env:MELODIUM_SECRET_GPU_TEST_API_TOKEN")
+  model runner: CicdRunnerEngine()
+{
+    startup()
+    setupRunner[dispatcher=dispatcher, runner=runner](
+        name="train", cpu=100, memory=100, storage=100,
+        gpu=|wrap<Gpu>(|gpu_spec(1, |wrap<string>("nvidia"), |wrap<string>("L4"), |wrap<u32>(24000))),
+        containers=[
+            |container_with_gpu(
+                |container("torch", 8000, 2000, 20000, _, [], "pytorch/pytorch", _),
+                |gpu_model(2, "L4")
+            ),
+            |container("tools", 100, 100, 100, _, [], "alpine", _)
+        ],
+        service_containers=[
+            |service_container_with_gpu(
+                |service_container("inference", 1000, 1000, 1000, _, [], "alpine", _, _, _, _),
+                |gpu(1)
+            )
+        ]
+    )
+    startup.trigger -> setupRunner.trigger
+}

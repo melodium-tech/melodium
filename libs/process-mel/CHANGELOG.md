@@ -1,6 +1,12 @@
 
 # Changelog
 
+## [Unreleased]
+
+- Reading the outputs of spawned commands until their end: once the process exited, what was still in its pipes could be lost.
+- Discarding what spawned commands write on outputs left unconnected, instead of closing their pipes: the next write of the process failed, killing it with SIGPIPE on Unix (#186).
+- Documenting how commands run on Windows, `.bat` and `.cmd` scripts needing `cmd /c` and PowerShell ones `powershell -File` (#172).
+
 ## [v0.11.0] (2026-10-15)
 
 - Running commands with async-process instead of async-std, which is discontinued (#104).

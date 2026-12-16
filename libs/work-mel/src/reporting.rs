@@ -110,6 +110,7 @@ pub async fn request_reporting(
                 storage: None,
                 arch: None,
                 system: Default::default(),
+                gpu: None,
                 volumes: vec![],
                 containers: vec![],
                 service_containers: vec![],
@@ -117,6 +118,7 @@ pub async fn request_reporting(
                 group_id: Some(request.group_id),
                 parent_id: None,
                 local_exec: true,
+                source: None,
             })
             .unwrap(),
         )

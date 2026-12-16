@@ -29,8 +29,7 @@ work-mel = { path = "../work-mel", version = "0.11.1" }
 async-channel = "2.5"
 async-lock = "3.4"
 event-listener = "5"
-futures-rustls = { version = "0.26", default-features = false, features = ["ring"], optional = true}
-rustls-pemfile = "^2"
+futures-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs"], optional = true}
 smol = { version = "2.0", optional = true }
 uuid = { version = "1" }
 
