@@ -81,7 +81,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -142,7 +142,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -206,7 +206,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.
@@ -273,7 +273,7 @@ About the outputs signals:
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.
@@ -344,7 +344,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -413,7 +413,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOn to directly extract `out_file` from `out_filesystem`.
 `out_file` and `out_filesystem` can be _none_ and `data` stream will be closed without emitting reading error.
@@ -485,7 +485,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name of the cache.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.
@@ -559,7 +559,7 @@ In that case, `terminated` and `finished` are emitted but not `failed` nor `erro
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands` run, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 ℹ️ `commands` can be empty, as well as `environment` and `executor_name` set to _none_, making stepOnWithInput only write `data` to the designated location, and then succeed.
 `out_file` and `out_filesystem` can be left _none_ and `data` stream will be closed without emitting reading error.

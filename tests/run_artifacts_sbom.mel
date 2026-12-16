@@ -1,0 +1,59 @@
+#!/usr/bin/env melodium
+#! name = run_artifacts_sbom
+#! version = 0.1.0
+#! require = std:0.11.1 net:0.11.1 work:0.11.1 distrib:0.11.1 cicd:0.11.1 process:0.11.1
+
+use std/engine/util::startup
+use std/engine/log::logInfoMessage
+use std/engine/log::logError
+use std/flow::emit
+use std/data/map::|entry
+use std/ops/option::|wrap
+use net/ip::|localhost_ipv4
+use net/ip::|from_ipv4
+use process/command::|command
+use work/access::Access
+use work/access::|new_access
+use distrib::start
+use cicd/artifact::|evidence
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::stopRunner
+use cicd/steps::stepOn
+
+// Makes the CycloneDX SBOM of the directory `source` with Trivy, on the local executor of the
+// runner listening on `port`, keeping its cache in `cache_dir`, and pushes it as `sbom`
+// evidence under `name`: Trivy writes it at `output`, which is `sbom.cdx.json` of the volume
+// `data`.
+treatment main(const port: u16, const source: string, const output: string, const name: string, const cache_dir: string)
+  model runner: CicdRunnerEngine()
+{
+    startup()
+
+    emitAccess: emit<Access>(value=|new_access([|from_ipv4(|localhost_ipv4())], port, "env:MELODIUM_SECRET_DIST_REMOTE_KEY", "env:MELODIUM_SECRET_DIST_SELF_KEY"))
+    start[distributor=runner](params=|entry<string>("label", name))
+    logStartError: logError(label="runner")
+    startup.trigger -> emitAccess.trigger,emit -> start.access
+    start.error -> logStartError.message
+
+    sbom: stepOn[runner=runner](
+        name=name,
+        commands=[
+            |command("trivy", ["fs", "--cache-dir", cache_dir, "--format", "cyclonedx", "--output", output, source])
+        ],
+        artifacts=[|evidence(|wrap<string>("data"), "sbom.cdx.json", name, "sbom")],
+        stop_on_failure=false
+    )
+    start.ready -> sbom.trigger
+
+    logSuccess: logInfoMessage(label="sbom", message="success")
+    logStepError: logInfoMessage(label="sbom", message="error")
+    logFailed: logInfoMessage(label="sbom", message="failed")
+    logFinished: logInfoMessage(label="sbom", message="finished")
+    sbom.success --> logSuccess.trigger
+    sbom.error ----> logStepError.trigger
+    sbom.failed ---> logFailed.trigger
+    sbom.finished -> logFinished.trigger
+
+    stopRunner[runner=runner]()
+    sbom.finished -> stopRunner.trigger
+}

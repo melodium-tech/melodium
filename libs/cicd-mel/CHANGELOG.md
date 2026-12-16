@@ -3,6 +3,7 @@
 
 ## [Unreleased]
 
+- Documenting with `cicd/artifact::|evidence` how programs make SBOMs as commands of ordinary steps and push them as `sbom` evidence, the SBOM being the claim of the program that api.melodium.tech matches against known vulnerabilities: Trivy with `--format cyclonedx`, which needs no vulnerability database (`fs` for sources, `rootfs` for binaries built with `cargo auditable`, `image --input` for image archives), `cargo cyclonedx`, `@cyclonedx/cyclonedx-npm` or `npm sbom`, and `cyclonedx-py`; any CycloneDX or SPDX JSON is accepted (#177).
 - Running scripts of GitHub Actions steps without `shell` with Windows PowerShell (`powershell`) on Windows when `pwsh` isn't in `PATH`, as on Windows Server, and giving the scripts Windows PowerShell runs a UTF-8 byte order mark, without which it reads them in the ANSI code page (#172).
 - Running scripts of GitHub Actions steps with `shell: cmd`, called with a wrong file name and quoting (#172).
 - Giving PowerShell scripts of GitHub Actions steps (`pwsh`, `powershell` and the Windows default) the exit code they give, or else the one of the last program they ran, as GitHub does, instead of 0 or 1 (#172).

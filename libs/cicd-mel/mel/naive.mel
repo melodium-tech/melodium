@@ -226,7 +226,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name of the cache, such as `|wrap<Cache>(|cache(|wrap<string>("data"), "cargo", "cargo"))` for `CARGO_HOME=/mnt/data/cargo`.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
@@ -359,7 +359,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
@@ -495,7 +495,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name of the cache, such as `|wrap<Cache>(|cache(|wrap<string>("data"), "cargo", "cargo"))` for `CARGO_HOME=/mnt/data/cargo`.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
@@ -631,7 +631,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
@@ -799,7 +799,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name of the cache, such as `|wrap<Cache>(|cache(|wrap<string>("data"), "cargo", "cargo"))` for `CARGO_HOME=/mnt/data/cargo`.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
@@ -935,7 +935,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
@@ -1073,7 +1073,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name of the cache, such as `|wrap<Cache>(|cache(|wrap<string>("data"), "cargo", "cargo"))` for `CARGO_HOME=/mnt/data/cargo`.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
@@ -1213,7 +1213,7 @@ This output is ignored if no `out_file` is set.
 
 With a `cache` (see `cicd/cache::|cache`), its directory is restored from api.melodium.tech before `commands`, and saved once they succeed, under the name received through `cache_name`, such as one computed from the content of a lock file.
 A missed cache and a cache that cannot be saved only log warnings.
-With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
+With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|evidence` for evidence such as test reports or an SBOM, with ways to make SBOMs), each is pushed to api.melodium.tech as a run artifact once commands succeed, before the step finishes; an artifact that cannot be pushed only logs a warning.
 
 The `trigger` input signals the treatment to start, then:
 - `started`: emitted when the step effectively starts;
