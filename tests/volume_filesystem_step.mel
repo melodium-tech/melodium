@@ -16,6 +16,7 @@ use std/text/convert/string::toUtf8
 use process/command::Command
 use process/environment::Environment
 use cicd/steps::step
+use cicd/vulnerability::VulnerabilityGate
 
 // Runs a step without commands on the local executor: `step-input` is written to
 // `in_file`, then `out_file` is read back, both in the volume `data`.
@@ -57,6 +58,8 @@ treatment main(const in_file: string, const out_file: string)
     startup.trigger -> closeCacheFilesystem.trigger,closed -> step.cache_filesystem
     startup.trigger -> closeCachePath.trigger,closed -> step.cache_path
     startup.trigger -> closeCacheName.trigger,closed -> step.cache_name
+    closeGate: closeBlock<Option<VulnerabilityGate>>()
+    startup.trigger -> closeGate.trigger,closed -> step.gate
     startup.trigger -> closeArtifacts.trigger,closed -> step.artifacts
     step.data -> outputText.encoded,text -> logOutput.messages
 }

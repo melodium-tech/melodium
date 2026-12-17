@@ -61,6 +61,16 @@ use std/text/compose::format
 use work/cache::restoreCache
 use work/cache::saveCache
 use work/resources::getFileSystem
+use std/engine/log::logInfo
+use std/ops/option::|wrap
+use work/vulnerability::EvidenceFile
+use work/vulnerability::matchVulnerabilities
+use root/vulnerability::VulnerabilityGate
+use root/vulnerability::Severity
+use root/vulnerability::OnUnavailable
+use root/vulnerability::unpackGate
+use root/vulnerability::judgeGate
+use root/vulnerability::|vulnerability_gate
 
 /**
 Runs step on given runner.
@@ -566,8 +576,11 @@ With `artifacts` (see `cicd/artifact::|artifact`, `|artifact_file`, and `|eviden
 
 ⚠️ `environment` may rely on the executor abilities to be correctly setted up. Within containers it is usually passed to `/usr/bin/env` command, which then require it to be present to use specific environment.
 Also, while present in many base images, abilities of `/usr/bin/env` may be limited. Distributions such as Alpine Linux includes a basic `env` command unable to set working directory, requiring to run `apk add coreutils-env` beforehand if `working_directory` of given environment is used.
+
+`gate` is not aimed to be given directly, see `checkVulnerabilities`: it is checked as soon as
+received, whatever the commands.
 */
-treatment stepOnTerminableWithInputCached[runner: CicdRunnerEngine](var name: string, var in_filesystem: Option<string> = _, var in_file: Option<string> = _, var executor_name: Option<string> = _, var environment: Option<Environment> = _, var commands: Vec<Command> = [], var out_filesystem: Option<string> = _, var out_file: Option<string> = _, var stop_on_failure: bool = true, var cache: Option<Cache> = _, var artifacts: Vec<Artifact> = [])
+treatment stepOnTerminableWithInputCached[runner: CicdRunnerEngine](var name: string, var in_filesystem: Option<string> = _, var in_file: Option<string> = _, var executor_name: Option<string> = _, var environment: Option<Environment> = _, var commands: Vec<Command> = [], var out_filesystem: Option<string> = _, var out_file: Option<string> = _, var stop_on_failure: bool = true, var cache: Option<Cache> = _, var artifacts: Vec<Artifact> = [], var gate: Option<VulnerabilityGate> = _)
   input trigger: Block<void>
   input data: Stream<byte>
   input terminate: Block<void>
@@ -580,6 +593,9 @@ treatment stepOnTerminableWithInputCached[runner: CicdRunnerEngine](var name: st
   output success: Block<void>
   output error: Block<void>
   output data: Stream<byte>
+  output vulnerable: Block<void>
+  output gate_passed: Block<void>
+  output gate_failed: Block<void>
 {
     distribute[distributor=runner]()
 
@@ -614,6 +630,15 @@ treatment stepOnTerminableWithInputCached[runner: CicdRunnerEngine](var name: st
     recvError: recvBlock<void>[distributor=runner](name="error")
     recvData: recvStream<byte>[distributor=runner](name="data")
 
+    sendGate: sendBlock<Option<VulnerabilityGate>>[distributor=runner](name="gate")
+    recvVulnerable: recvBlock<void>[distributor=runner](name="vulnerable")
+    recvGatePassed: recvBlock<void>[distributor=runner](name="gate_passed")
+    recvGateFailed: recvBlock<void>[distributor=runner](name="gate_failed")
+
+    distribute.distribution_id -> sendGate.distribution_id
+    distribute.distribution_id -> recvVulnerable.distribution_id
+    distribute.distribution_id -> recvGatePassed.distribution_id
+    distribute.distribution_id -> recvGateFailed.distribution_id
     distribute.distribution_id -> sendInFilesystemName.distribution_id
     distribute.distribution_id -> sendInFileName.distribution_id
     distribute.distribution_id -> sendData.distribution_id
@@ -679,9 +704,17 @@ treatment stepOnTerminableWithInputCached[runner: CicdRunnerEngine](var name: st
     Self.trigger -> emitArtifacts.trigger,emit -> streamArtifacts.block,stream -> flattenArtifacts.vector,value -> sendArtifacts.data
     Self.data ------> sendData.data
 
+    emitGate: emit<Option<VulnerabilityGate>>(value=gate)
+    Self.trigger -> emitGate.trigger,emit -> sendGate.data
+    recvVulnerable.data -> Self.vulnerable
+    recvGatePassed.data -> Self.gate_passed
+    recvGateFailed.data -> Self.gate_failed
+
     stopRunner[runner=runner]()
     passStop: passBlock<void>(cond=stop_on_failure)
-    distribOrStepFailed.value -> passStop.block,passed -> stopRunner.trigger
+    anyFailed: one<void>()
+    distribOrStepFailed.value -> anyFailed.a
+    recvGateFailed.data ------> anyFailed.b,value -> passStop.block,passed -> stopRunner.trigger
 
     logStepFailed: logErrorMessage(label=name, message="Step failed")
     distribOrStepFailed.value -> logStepFailed.trigger
@@ -715,12 +748,104 @@ treatment stepOnTerminableWithInputCached[runner: CicdRunnerEngine](var name: st
 }
 
 /**
+Check the vulnerabilities of an SBOM on a runner, failing on those of a severity.
+
+api.melodium.tech matches the file `sbom` (`work/vulnerability::|evidence_file`), pushed by an
+earlier step of the same runner as `sbom` evidence (`cicd/artifact::|evidence`), against known
+vulnerabilities, leaving out what the `vex` files, pushed as `vex` evidence, and the VEX
+statements of the organization exclude. It runs in the engine of the runner, without executor,
+so on any kind of worker.
+
+The findings are logged as a table, those suppressed with their justification, with the count of
+components that could not be checked. `vulnerable` is emitted if findings not suppressed are of
+the severity `fail_on` or above, or if there is any without `fail_on`.
+
+The gate fails, emitting `failed` and stopping the runner as `stop_on_failure` tells, only:
+- with `fail_on` (`cicd/vulnerability::|critical`, `|high`, `|medium` or `|low`), when there are
+  findings of that severity or above, those of unknown severity never counting;
+- when there is no report: api.melodium.tech refuses the request, such as for a file that is not
+  evidence of the run, or cannot answer and `on_unavailable` is `|fail()` or not given.
+
+When api.melodium.tech cannot answer yet, it is asked again for two minutes at most. With
+`on_unavailable` as `|warn()`, a warning is then logged and the gate passes.
+
+`passed` is emitted when the gate does not fail, and `finished` in every case.
+
+## SBOM and report
+
+The SBOM is the claim of the program about what it built; the report is the one of the platform,
+which the run cannot alter.
+
+## Excluding findings
+
+A finding the program is not affected by is excluded by an OpenVEX document, pushed as `vex`
+evidence, such as:
+
+```json
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://example.com/vex/2026-001",
+  "author": "Security team",
+  "timestamp": "2026-01-15T10:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {"name": "CVE-2024-3094"},
+      "products": [{"@id": "pkg:deb/debian/xz-utils@5.6.0-0.2"}],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present"
+    }
+  ]
+}
+```
+
+A program then checks its build with:
+
+```melodium
+checkVulnerabilities[runner=runner](
+    name="vulnerabilities",
+    sbom=|evidence_file("sbom", "sbom.cdx.json"),
+    vex=[|evidence_file("vex", "openvex.json")],
+    fail_on=|wrap<Severity>(|high())
+)
+```
+*/
+treatment checkVulnerabilities[runner: CicdRunnerEngine](var name: string, var sbom: EvidenceFile, var vex: Vec<EvidenceFile> = [], var fail_on: Option<Severity> = _, var on_unavailable: Option<OnUnavailable> = _, var stop_on_failure: bool = true)
+  input trigger: Block<void>
+  output vulnerable: Block<void>
+  output passed: Block<void>
+  output failed: Block<void>
+  output finished: Block<void>
+{
+    gated: stepOnTerminableWithInputCached[runner=runner](
+        name=name,
+        stop_on_failure=stop_on_failure,
+        gate=|vulnerability_gate(sbom, vex, fail_on, on_unavailable)
+    )
+    closeData: close<byte>()
+    closeTerminate: closeBlock<void>()
+    closeCacheName: closeBlock<string>()
+    Self.trigger -> gated.trigger
+    Self.trigger -> closeData.trigger,closed -> gated.data
+    Self.trigger -> closeTerminate.trigger,closed -> gated.terminate
+    Self.trigger -> closeCacheName.trigger,closed -> gated.cache_name
+
+    anyFailed: one<void>()
+    gated.failed ------> anyFailed.a
+    gated.gate_failed -> anyFailed.b,value -> Self.failed
+    gated.vulnerable --> Self.vulnerable
+    gated.gate_passed -> Self.passed
+    gated.finished ----> Self.finished
+}
+
+/**
 Run step with all streamed inputs and outputs.
 
 ℹ️ This treatment is not aimed to be used directly, see `stepOn`, `stepOnWithInput`, `stepOnTerminable`, or `stepOnTerminableWithInput` for usage.
 */
 treatment step(var label: string)
   model pushed: Scatter()
+  model api: RunApi()
   input in_filesystem_name: Block<string>
   input in_file_name: Block<string>
   input data: Stream<byte>
@@ -734,6 +859,7 @@ treatment step(var label: string)
   input cache_path: Block<string>
   input cache_name: Block<string>
   input artifacts: Stream<Artifact>
+  input gate: Block<Option<VulnerabilityGate>>
   output started: Block<void>
   output finished: Block<void>
   output failed: Block<void>
@@ -742,6 +868,9 @@ treatment step(var label: string)
   output terminated: Block<void>
   output error: Block<void>
   output data: Stream<byte>
+  output vulnerable: Block<void>
+  output gate_passed: Block<void>
+  output gate_failed: Block<void>
 {
     writeFile(label=label)
     uncheckWriteFileFailed: uncheck<void>()
@@ -834,11 +963,36 @@ treatment step(var label: string)
     spawnCommands.success -> successfulArtifacts.leverage
     Self.artifacts -> successfulArtifacts.data,released -> pushArtifacts.values
 
+    // The vulnerability gate, when there is one: a step given one only checks it.
+    unpackGate()
+    Self.gate -> unpackGate.gate
+    matchVulnerabilities[api=api]()
+    judgeGate()
+    unpackGate.sbom -> matchVulnerabilities.sbom
+    unpackGate.vex --> matchVulnerabilities.vex
+    unpackGate.given ----------------> judgeGate.gate
+    matchVulnerabilities.report ------> judgeGate.report
+    matchVulnerabilities.unavailable -> judgeGate.unavailable
+    matchVulnerabilities.error -------> judgeGate.error
+
+    logFindings: logInfo(label="vulnerabilities")
+    logGateWarning: logWarning(label="vulnerabilities")
+    logGateError: logError(label="vulnerabilities")
+    judgeGate.findings --> logFindings.message
+    judgeGate.warning ---> logGateWarning.message
+    judgeGate.reason ----> logGateError.message
+    judgeGate.vulnerable -> Self.vulnerable
+    judgeGate.passed -----> Self.gate_passed
+    judgeGate.failed -----> Self.gate_failed
+
     stepAndSaveFinished: waitBlock<void>()
+    gatedAndSaved: waitBlock<void>()
     savedAndPushed: waitBlock<void>()
+    saveCache.finished ----> savedAndPushed.a
+    pushArtifacts.finished -> savedAndPushed.b
     triggerSpawnAndReadFileFinished.last -> stepAndSaveFinished.a
-    saveCache.finished -------------------> savedAndPushed.a,awaited -> stepAndSaveFinished.b
-    pushArtifacts.finished ---------------> savedAndPushed.b
+    savedAndPushed.awaited ----> gatedAndSaved.a
+    judgeGate.finished --------> gatedAndSaved.b,awaited -> stepAndSaveFinished.b
 
     spawnCommands.started --------------------> Self.started
     stepAndSaveFinished.awaited --------------> Self.finished

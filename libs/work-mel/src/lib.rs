@@ -21,6 +21,7 @@ pub mod run;
 pub mod secret;
 #[cfg(feature = "real")]
 mod volume;
+pub mod vulnerability;
 
 #[cfg(feature = "kubernetes")]
 mod kube;

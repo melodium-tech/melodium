@@ -77,7 +77,8 @@ pub fn artifact_file(filesystem: Option<string>, path: string, name: string) -> 
 /// evidence of `kind` about the software the run builds.
 ///
 /// `kind` is one of `sbom` (CycloneDX or SPDX JSON, checked by api.melodium.tech),
-/// `vulnerability_report`, `test_report`, `license_report` and `other`. Evidence is always
+/// `vex` (OpenVEX or CycloneDX VEX JSON, checked too, see
+/// `cicd/steps::checkVulnerabilities`), `vulnerability_report`, `test_report`, `license_report` and `other`. Evidence is always
 /// locked, kept at least as long as the compliance records of the run, and listed in the
 /// provenance api.melodium.tech signs for the run (see `work/artifact::pushEvidence`). Like
 /// `|artifact_file`, its stable address gives the file itself.

@@ -19,6 +19,7 @@ use cicd/artifact::|artifact
 use cicd/artifact::|artifact_file
 use cicd/artifact::|evidence
 use cicd/steps::step
+use cicd/vulnerability::VulnerabilityGate
 
 // Runs a step on the local executor, its command writing `report` in the volume `data` at
 // `directory`, and `out/tool` and `out/tests.xml` in the local file system (the engine running in
@@ -65,6 +66,8 @@ treatment main(const directory: string, const exit: string = "0")
     startup.trigger -> closeCacheFilesystem.trigger,closed -> step.cache_filesystem
     startup.trigger -> closeCachePath.trigger,closed -> step.cache_path
     startup.trigger -> closeCacheName.trigger,closed -> step.cache_name
+    closeGate: closeBlock<Option<VulnerabilityGate>>()
+    startup.trigger -> closeGate.trigger,closed -> step.gate
     step.success -> logSuccess.trigger
     step.finished -> logFinished.trigger
 }
