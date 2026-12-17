@@ -784,7 +784,10 @@ pub async fn api_report(
     match reporting {
         Ok((reporting, status)) => {
             status_reporting = status;
-            if let Some(program_specs) = reporting.program {
+            // What the run runs is told whenever something of it is reported, the program
+            // dump being uploaded only if the API asks for it.
+            if enable_reports || enable_status {
+                let program_specs = reporting.program;
                 join_program_dump = Some(smol::spawn(async move {
                     if let Ok(program_dump) = program_dump_receiver.recv().await {
                         work_mel::reporting::report_program(program_specs, program_dump).await
