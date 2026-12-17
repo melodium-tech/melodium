@@ -1,0 +1,11 @@
+#!/usr/bin/env melodium
+#! name = usage_metrics
+#! version = 0.1.0
+#! require = std:0.11.1
+
+use std/engine/util::startup
+
+treatment main()
+{
+    startup()
+}

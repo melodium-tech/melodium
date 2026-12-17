@@ -781,6 +781,7 @@ pub async fn api_report(
         launched: None,
         ended: None,
     };
+    let reported = reporting.is_ok();
     match reporting {
         Ok((reporting, status)) => {
             status_reporting = status;
@@ -810,6 +811,24 @@ pub async fn api_report(
         }
         Err(error) => {
             eprintln!("Failed to request reporting: {error}");
+        }
+    }
+
+    // Usage is sampled for runs reporting anything, until their end is told.
+    if reported && (enable_reports || enable_status) {
+        if let Some(sampler) = work_mel::metrics::start() {
+            let ended = status_reporting.ended.take();
+            status_reporting.ended = Some(Box::new(move || {
+                // Only telling once awaited.
+                let ending = ended.map(|ended| ended());
+                Box::pin(async move {
+                    // Before the end of the run, after which its machine may be released.
+                    sampler.stop().await;
+                    if let Some(ending) = ending {
+                        ending.await;
+                    }
+                })
+            }));
         }
     }
 

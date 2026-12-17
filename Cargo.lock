@@ -8897,6 +8897,7 @@ dependencies = [
  "json-mel",
  "k8s-openapi",
  "kube",
+ "libc",
  "melodium-core",
  "melodium-engine",
  "melodium-macro",

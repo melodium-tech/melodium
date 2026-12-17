@@ -79,6 +79,10 @@ struct Run {
     /// If --api-report is enabled, do not report logs.
     api_report_disable_logs: bool,
     #[clap(long, default_value_t = false)]
+    /// If --api-report is enabled, do not report the usage of the machine (CPU, memory, disk
+    /// and network), otherwise sampled and reported on Linux.
+    api_report_disable_metrics: bool,
+    #[clap(long, default_value_t = false)]
     /// Parse the arguments according to the Mélodium syntax, applying types.
     parse_arguments: bool,
     #[clap(long, default_value_t = false)]
@@ -223,6 +227,10 @@ struct Dist {
     #[clap(long, default_value_t = false)]
     /// If --api-report is enabled, do not report logs.
     api_report_disable_logs: bool,
+    #[clap(long, default_value_t = false)]
+    /// If --api-report is enabled, do not report the usage of the machine (CPU, memory, disk
+    /// and network), otherwise sampled and reported on Linux.
+    api_report_disable_metrics: bool,
 }
 
 #[cfg(not(feature = "distribution"))]
@@ -339,6 +347,7 @@ pub fn main() {
             api_report: false,
             api_report_disable_logs: false,
             api_report_disable_status: false,
+            api_report_disable_metrics: false,
             parse_arguments: false,
             check_secrets: false,
         };
@@ -423,6 +432,9 @@ fn run(args: Run) {
             arguments,
             args.parse_arguments,
         );
+
+        #[cfg(feature = "work-mel")]
+        work_mel::metrics::set_enabled(!args.api_report_disable_metrics);
 
         let launch = smol::block_on(launch(
             collection,
@@ -781,6 +793,7 @@ fn dist(args: Dist) {
     let program_dump_sender;
     let signal_launched;
     let signal_ended;
+    work_mel::metrics::set_enabled(!args.api_report_disable_metrics);
     if args.api_report {
         let (
             given_program_dump_sender,

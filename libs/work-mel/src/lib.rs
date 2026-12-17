@@ -15,6 +15,7 @@ pub mod container;
 pub mod distant;
 #[cfg(feature = "real")]
 mod http;
+pub mod metrics;
 pub mod reporting;
 pub mod resources;
 pub mod run;

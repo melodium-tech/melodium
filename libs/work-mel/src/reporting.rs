@@ -485,7 +485,7 @@ async fn report_program_details(program: &melodium_share::ProgramDump) -> Result
 
 /// Authorization to the API, from `MELODIUM_API_TOKEN`.
 #[cfg(feature = "real")]
-fn authorization() -> String {
+pub(crate) fn authorization() -> String {
     format!(
         "Bearer {api_token}",
         api_token = crate::API_TOKEN

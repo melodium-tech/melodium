@@ -42,6 +42,7 @@ members = [
     "sql",
     "stop_before_data_drained",
     "tester",
+    "usage_metrics",
     "volume_filesystem",
     "wipe",
     "work_secrets",
