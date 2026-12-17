@@ -3,6 +3,7 @@
 
 ## [Unreleased]
 
+- Breaking: `reporting::report_program` takes the upload of the program dump as an `Option<PushSpecs>`, reporting the program details even without one (#189).
 - `restoreCache` restores caches on Windows, where extracting them always failed with "Access is denied" (fixed in `fs-mel`), and the warning of a cache not restored names the step that failed: decompressing, extracting, or renaming the extracted archive into place, with the removal of what was there when it failed too (#190).
 - Adding GPU needs: `work/resources::Gpu`, built with `|gpu(count)`, `|gpu_model(count, model)` or `|gpu_spec(count, vendor, model, memory)`, given to `distant` as `gpu` for the engine itself and to containers with `|container_with_gpu` and `|service_container_with_gpu`, and sent as `gpu` in the request of the worker and its containers. Counts add up across the engine and its containers, each GPU is dedicated to whoever declared it, and all the GPU needs of one request must fit one machine, so one GPU model. Compose refuses GPU needs for now (#142).
 - Adding `|windows_distribution(name)` and `|windows_distribution_version(name, version)` to `work/resources/system`, a Windows installation type as the `InstallationType` of the registry gives it, lowercased with hyphens: `server` (Desktop Experience), `server-core` or `client` (#173).
