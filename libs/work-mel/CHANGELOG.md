@@ -3,6 +3,7 @@
 
 ## [Unreleased]
 
+- Adding `metrics`, sampling the usage of the machine of a run and reporting it to api.melodium.tech, on Linux, macOS and Windows (#188).
 - Adding `work/vulnerability`: `matchVulnerabilities` asks api.melodium.tech for the vulnerabilities of an SBOM the run pushed as evidence, leaving out what its `vex` evidence excludes, and `|evidence_file` names such files. `vex` is documented as a kind of evidence (#184).
 - Breaking: `reporting::report_program` takes the upload of the program dump as an `Option<PushSpecs>`, reporting the program details even without one (#189).
 - `restoreCache` restores caches on Windows, where extracting them always failed with "Access is denied" (fixed in `fs-mel`), and the warning of a cache not restored names the step that failed: decompressing, extracting, or renaming the extracted archive into place, with the removal of what was there when it failed too (#190).

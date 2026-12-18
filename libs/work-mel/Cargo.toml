@@ -17,6 +17,7 @@ crate-type = ["lib", "cdylib"]
 name = "work_mel"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"], optional = true }
 async-channel = "2.5"
 async-compat = { version = "0.2", optional = true }
 async-process = { version = "2.5", optional = true }
@@ -49,6 +50,20 @@ tokio = { version = "1", features = ["macros", "io-util"], optional = true}
 k8s-openapi = { version = "0.23.0", features = ["v1_31"], optional = true }
 smol = { version = "2.0", optional = true }
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 chrono = "0.4"
 smol = "2.0"
@@ -57,7 +72,7 @@ smol = "2.0"
 default = []
 mock = []
 plugin = []
-real = ["async-compat", "async-process", "base64", "bytes", "smol"]
+real = ["async-compat", "async-process", "base64", "bytes", "chrono", "smol"]
 kubernetes = ["real", "kube", "k8s-openapi", "tokio"]
 "docs.rs" = ["mock", "std-mel/docs.rs", "compression-mel/docs.rs", "crypto-mel/docs.rs", "fs-mel/docs.rs", "http-mel/docs.rs", "json-mel/docs.rs", "net-mel/docs.rs", "process-mel/docs.rs"]
 

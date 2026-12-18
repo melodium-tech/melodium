@@ -8897,6 +8897,7 @@ dependencies = [
  "json-mel",
  "k8s-openapi",
  "kube",
+ "libc",
  "melodium-core",
  "melodium-engine",
  "melodium-macro",
@@ -8912,6 +8913,7 @@ dependencies = [
  "std-mel",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
