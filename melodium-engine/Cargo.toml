@@ -1,6 +1,6 @@
 [package]
 name = "melodium-engine"
-version = "0.11.1"
+version = "0.11.2"
 authors = ["Quentin VIGNAUD <quentin.vignaud@melodium.tech>"]
 rust-version = "1.94"
 edition = "2018"
@@ -16,7 +16,7 @@ categories = ["compilers", "science", "concurrency", "asynchronous"]
 name = "melodium_engine"
 
 [dependencies]
-melodium-common = { path = "../melodium-common", version = "0.11.1" }
+melodium-common = { path = "../melodium-common", version = "0.11.2" }
 aho-corasick = "1.1"
 async-channel = "2.5"
 async-lock = "3.4"
