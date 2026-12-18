@@ -4,6 +4,13 @@
 //! Only Linux is measured. Inside a container with its own cgroup (v2), such as a pod, the
 //! samples are those of the cgroup; elsewhere those of the host. Reporting is best effort: it
 //! never fails nor slows a run.
+//!
+//! The disk usage is the used space of the file system holding the first volume of the worker
+//! (the first name in `MELODIUM_RUN_VOLUMES`), or holding the current directory of the engine
+//! without volumes. It therefore:
+//! - includes anything else stored on that file system, such as the rest of the host's disk
+//!   for a volume that is a local directory;
+//! - leaves out other volumes on other file systems, and everything written outside this one.
 
 use core::sync::atomic::{AtomicBool, Ordering};
 

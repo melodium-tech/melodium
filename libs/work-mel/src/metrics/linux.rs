@@ -172,12 +172,16 @@ fn disk_used(path: &Path) -> Option<u64> {
     Some(blocks.saturating_sub(free).saturating_mul(size))
 }
 
-/// Directory of the first volume of the worker, or else the working directory.
-fn working_directory() -> PathBuf {
+/// Path whose file system gives the disk usage: the directory of the first volume of the
+/// worker, or else the current directory of the engine.
+///
+/// The figure is the used space of that whole file system, not of the volume: it includes
+/// anything else stored there, and other volumes are only counted when they share it.
+fn disk_path() -> PathBuf {
     std::env::var("MELODIUM_RUN_VOLUMES")
         .ok()
         .and_then(|volumes| {
-            let volume = volumes.split([',', ' ']).find(|name| !name.is_empty())?;
+            let volume = volumes.split(',').find(|name| !name.is_empty())?;
             std::env::var_os(format!("MELODIUM_RUN_VOLUME_{volume}"))
         })
         .map(PathBuf::from)
@@ -193,7 +197,7 @@ impl Probe {
             cpus: std::thread::available_parallelism()
                 .map(|cpus| cpus.get() as u32)
                 .unwrap_or(1),
-            disk: working_directory(),
+            disk: disk_path(),
         }
     }
 
