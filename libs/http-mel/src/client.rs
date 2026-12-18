@@ -9,6 +9,7 @@ use melodium_core::{
 use melodium_macro::{check, mel_data, mel_function, mel_model, mel_treatment};
 use std::sync::RwLock;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 use std_mel::data::map::*;
 use std_mel::data::string_map::*;
 use trillium::HeaderName;
@@ -627,6 +628,227 @@ async fn perform_request_with_body(
             }
         }
         let _ = finished.send_one_as(()).await;
+    }
+}
+
+/// Performs an HTTP request, sent again while the server answers it cannot take it yet.
+///
+/// The request is made as `requestWithBody` makes it, with the headers of the client, secret
+/// ones included, its `body` being received whole before being sent. While the answer is `429`
+/// or `503`, the request is sent again after the delay the server gives in `Retry-After` (in
+/// seconds), or else after a delay doubling each time, as long as the delays add up to
+/// `max_wait` seconds at most.
+///
+/// The last answer comes through `status`, `res_headers` and `data`, then `completed` is
+/// emitted, whatever its status.
+/// If no answer is received, `failed` is emitted and `error` gives the reason, without any
+/// further attempt. `finished` is emitted in every case.
+///
+/// Only use it with requests the server does not act on when answering `429` or `503`.
+#[mel_treatment(
+    model client HttpClient
+    default max_wait 120
+    input url Block<string>
+    input req_headers Block<StringMap>
+    input body Stream<byte>
+    output data Stream<byte>
+    output res_headers Block<StringMap>
+    output completed Block<void>
+    output failed Block<void>
+    output finished Block<void>
+    output error Block<string>
+    output status Block<HttpStatus>
+    secrets_access
+)]
+pub async fn request_with_retry(method: HttpMethod, max_wait: u32) {
+    if let (Ok(url), Ok(req_headers)) = (
+        url.recv_one_as::<string>().await,
+        req_headers.recv_one_as::<Arc<StringMap>>().await,
+    ) {
+        let mut content = Vec::new();
+        while let Ok(bytes) = body
+            .recv_many()
+            .await
+            .map(|values| TryInto::<Vec<u8>>::try_into(values).unwrap_or_default())
+        {
+            content.extend(bytes);
+        }
+
+        let model = HttpClientModel::into(client);
+        let http_client = model.inner();
+        let result = match http_client.client() {
+            Some(client) => {
+                send_with_retry(
+                    &client,
+                    http_client,
+                    method.0,
+                    &url,
+                    &req_headers,
+                    &content,
+                    Duration::from_secs(max_wait.into()),
+                    &secrets_access,
+                )
+                .await
+            }
+            None => Err("the HTTP client is not available".to_string()),
+        };
+
+        match result {
+            Ok(answer) => {
+                let _ = status
+                    .send_one_as(Arc::new(HttpStatus(answer.status)) as Arc<dyn Data>)
+                    .await;
+                let _ = res_headers
+                    .send_one_as(Arc::new(StringMap::new_with(answer.headers)) as Arc<dyn Data>)
+                    .await;
+                status.close().await;
+                res_headers.close().await;
+                let _ = data
+                    .send_many(TransmissionValue::Byte(answer.body.into()))
+                    .await;
+                data.close().await;
+                let _ = completed.send_one_as(()).await;
+            }
+            Err(reason) => {
+                let _ = failed.send_one_as(()).await;
+                let _ = error.send_one_as(reason).await;
+            }
+        }
+    }
+    let _ = finished.send_one_as(()).await;
+}
+
+/// Whether an answer of `status` tells to send the request again later.
+fn retried_status(status: u16) -> bool {
+    status == 429 || status == 503
+}
+
+/// Wait before sending again after `attempt` refusals, the server asking for `retry_after`,
+/// none once the waits would pass `max_wait`, `waited` being already spent.
+fn retry_delay(
+    retry_after: Option<&str>,
+    attempt: u32,
+    waited: Duration,
+    max_wait: Duration,
+) -> Option<Duration> {
+    let delay = retry_after
+        .and_then(|value| value.trim().parse().ok())
+        .map(Duration::from_secs)
+        // Never sends again at once.
+        .map(|delay| delay.max(Duration::from_secs(1)))
+        .unwrap_or_else(|| crate::transfer::backoff(attempt));
+    (waited.saturating_add(delay) <= max_wait).then_some(delay)
+}
+
+/// Last answer received to a request.
+struct Answer {
+    status: trillium::Status,
+    headers: std::collections::HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_with_retry(
+    client: &Client,
+    http_client: &HttpClient,
+    method: trillium::Method,
+    url: &str,
+    req_headers: &StringMap,
+    content: &[u8],
+    max_wait: Duration,
+    access: &SecretsAccess,
+) -> Result<Answer, String> {
+    let url = client
+        .base()
+        .map(|base_url| base_url.join(url))
+        .unwrap_or_else(|| Url::parse(url))
+        .map_err(|err| err.to_string())?;
+    let mut waited = Duration::ZERO;
+    let mut attempt = 0;
+    loop {
+        let mut conn = client.build_conn(method, url.clone());
+        for (name, content) in &req_headers.map {
+            let header_name = HeaderName::from(name.to_string());
+            let header_content = HeaderValue::from(content.clone());
+            if header_name.is_valid() && header_content.is_valid() {
+                conn.request_headers_mut()
+                    .insert(header_name.to_owned(), header_content);
+            }
+        }
+        http_client
+            .add_secret_headers(&mut conn, access, None)
+            .await?;
+        let mut conn = conn
+            .with_body(content.to_vec())
+            .await
+            .map_err(|err| err.to_string())?;
+        let status = conn
+            .status()
+            .ok_or_else(|| "no status was answered".to_string())?;
+
+        if retried_status(status as u16) {
+            let retry_after = crate::transfer::header(&conn, "retry-after");
+            if let Some(delay) = retry_delay(retry_after.as_deref(), attempt, waited, max_wait) {
+                #[cfg(feature = "real")]
+                smol::Timer::after(delay).await;
+                waited += delay;
+                attempt += 1;
+                continue;
+            }
+        }
+
+        let headers = conn
+            .response_headers()
+            .iter()
+            .filter_map(|(name, value)| {
+                value
+                    .as_str()
+                    .map(|value| (name.to_string(), value.to_string()))
+            })
+            .collect();
+        let mut body = Vec::new();
+        futures::AsyncReadExt::read_to_end(&mut conn.response_body(), &mut body)
+            .await
+            .map_err(|err| format!("the answer was cut: {err}"))?;
+        return Ok(Answer {
+            status,
+            headers,
+            body,
+        });
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn waits_as_asked_within_the_time_given() {
+        let max = Duration::from_secs(60);
+        assert_eq!(
+            retry_delay(Some("30"), 0, Duration::ZERO, max),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(
+            retry_delay(Some("30"), 1, Duration::from_secs(30), max),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(
+            retry_delay(Some("30"), 2, Duration::from_secs(60), max),
+            None
+        );
+        assert_eq!(
+            retry_delay(Some("0"), 0, Duration::ZERO, max),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            retry_delay(None, 2, Duration::ZERO, max),
+            Some(Duration::from_secs(2))
+        );
+        assert_eq!(
+            retry_delay(Some("1"), 0, Duration::ZERO, Duration::ZERO),
+            None
+        );
     }
 }
 

@@ -421,13 +421,15 @@ pub async fn report_debug(specs: PushSpecs, events: Receiver<melodium_engine::de
 #[cfg(feature = "mock")]
 pub async fn report_debug(specs: PushSpecs, events: Receiver<melodium_engine::debug::Event>) {}
 
+/// Reports what the run runs: its entrypoint and parameters to the API, then the program dump to
+/// `specs`, if the API asks for it.
 #[cfg(feature = "real")]
-pub async fn report_program(specs: PushSpecs, program: melodium_share::ProgramDump) {
+pub async fn report_program(specs: Option<PushSpecs>, program: melodium_share::ProgramDump) {
     if let Err(err) = report_program_details(&program).await {
         eprintln!("Failed to report program details: {err}");
     }
     match specs {
-        PushSpecs::PresignedPutS3 { uri, headers } => {
+        Some(PushSpecs::PresignedPutS3 { uri, headers }) => {
             let client = match CLIENT.as_ref() {
                 Ok(client) => client,
                 Err(err) => {
@@ -456,7 +458,7 @@ pub async fn report_program(specs: PushSpecs, program: melodium_share::ProgramDu
     }
 }
 #[cfg(feature = "mock")]
-pub async fn report_program(specs: PushSpecs, program: melodium_share::ProgramDump) {}
+pub async fn report_program(specs: Option<PushSpecs>, program: melodium_share::ProgramDump) {}
 
 #[cfg(feature = "real")]
 async fn report_program_details(program: &melodium_share::ProgramDump) -> Result<(), String> {

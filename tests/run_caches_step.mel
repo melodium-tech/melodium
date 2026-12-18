@@ -29,6 +29,7 @@ use process/command::Command
 use process/command::|command
 use process/environment::Environment
 use cicd/steps::step
+use cicd/vulnerability::VulnerabilityGate
 use cicd/artifact::Artifact
 
 // Runs a step on the local executor, its command building `target` in `directory`, cached
@@ -79,6 +80,8 @@ treatment main(const directory: string, const local: bool = false, const exit: s
     startup.trigger -> emitLockFilesystem.trigger,emit -> unwrapLockFilesystem.option,value -> read.filesystem
     startup.trigger -> emitLockPath.trigger,emit -> read.path
     read.data -> sha256.data,digest -> digestEntry.value,map -> streamName.block,stream -> formatName.entries,formatted -> name.stream,first -> step.cache_name
+    closeGate: closeBlock<Option<VulnerabilityGate>>()
+    startup.trigger -> closeGate.trigger,closed -> step.gate
     name.first -> logName.message
 
     // No input file, no output file, never terminated.
