@@ -80,7 +80,8 @@ struct Run {
     api_report_disable_logs: bool,
     #[clap(long, default_value_t = false)]
     /// If --api-report is enabled, do not report the usage of the machine (CPU, memory, disk
-    /// and network), otherwise sampled and reported on Linux.
+    /// and network), otherwise sampled and reported on Linux, macOS
+    /// and Windows.
     api_report_disable_metrics: bool,
     #[clap(long, default_value_t = false)]
     /// Parse the arguments according to the Mélodium syntax, applying types.
@@ -229,7 +230,8 @@ struct Dist {
     api_report_disable_logs: bool,
     #[clap(long, default_value_t = false)]
     /// If --api-report is enabled, do not report the usage of the machine (CPU, memory, disk
-    /// and network), otherwise sampled and reported on Linux.
+    /// and network), otherwise sampled and reported on Linux, macOS
+    /// and Windows.
     api_report_disable_metrics: bool,
 }
 
