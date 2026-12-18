@@ -23,6 +23,7 @@ const FETCH_SCRIPT: &str = include_str!("../../../run_artifacts_fetch.mel");
 const STEP_SCRIPT: &str = include_str!("../../../run_artifacts_step.mel");
 const EVIDENCE_SCRIPT: &str = include_str!("../../../run_artifacts_evidence.mel");
 const SBOM_SCRIPT: &str = include_str!("../../../run_artifacts_sbom.mel");
+const GATE_SCRIPT: &str = include_str!("../../../run_artifacts_gate.mel");
 
 const RUN_ID: &str = "15515515-0155-0155-0155-155155155155";
 const RUN_TOKEN: &str = "cad_v_run-artifacts-run-token";
@@ -67,6 +68,10 @@ struct State {
     refused_parts: Vec<String>,
     /// Objects whose first download was cut.
     cut_downloads: Vec<String>,
+    /// Requests for vulnerabilities received.
+    matches: Vec<Value>,
+    /// How many of them are still to answer with 503, and the delay told then.
+    unavailable: (usize, u32),
 }
 
 /// Mock of the API and of storage.
@@ -216,6 +221,7 @@ fn api(state: &mut State, base: &str, request: &Request, next: &mut usize) -> Op
                 "test_report",
                 "license_report",
                 "other",
+                "vex",
             ];
             if !(body["evidence"].is_null()
                 || kinds.contains(&body["evidence"].as_str().unwrap_or_default()))
@@ -352,6 +358,14 @@ fn api(state: &mut State, base: &str, request: &Request, next: &mut usize) -> Op
             state.aborted.push(upload_id.to_string());
             (200, json!({"success": true}))
         }
+        ("POST", ["vulnerabilities"]) => {
+            state.matches.push(body);
+            if state.unavailable.0 > 0 {
+                state.unavailable.0 -= 1;
+                return Some((503, json!("the matcher is down")));
+            }
+            (200, report())
+        }
         _ => (404, json!({"error": "not found"})),
     })
 }
@@ -383,11 +397,15 @@ fn api_server() -> Mock {
                 if let Some((status, body)) =
                     api(&mut state, &base, &request, &mut next.lock().unwrap())
                 {
+                    let retry_after = match status {
+                        503 => format!("Retry-After: {}\r\n", state.unavailable.1),
+                        _ => String::new(),
+                    };
                     drop(state);
                     let body = body.to_string();
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status} {}\r\n{retry_after}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         if status == 200 { "OK" } else { "Refused" },
                         body.len()
                     );
@@ -707,7 +725,10 @@ fn revealed_values_never_leave_in_artifacts() {
         "leak_content",
         &[
             ("index.html", b"index".to_vec()),
-            ("env", format!("MELODIUM_API_TOKEN={RUN_TOKEN}\n").into_bytes()),
+            (
+                "env",
+                format!("MELODIUM_API_TOKEN={RUN_TOKEN}\n").into_bytes(),
+            ),
         ],
     );
 
@@ -723,7 +744,10 @@ fn revealed_values_never_leave_in_artifacts() {
 
     let path = volume(
         "leak_path",
-        &[(&format!("{RUN_TOKEN}.txt"), b"named after the token".to_vec())],
+        &[(
+            &format!("{RUN_TOKEN}.txt"),
+            b"named after the token".to_vec(),
+        )],
     );
     let output = run(&push, Some(&mock.address), &path, &["--name", "named"]);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1029,6 +1053,150 @@ fn steps_push_sboms_they_make_as_evidence() {
     let _ = std::fs::remove_dir_all(&cache);
 }
 
+/// Report of one medium finding, and a critical one excluded by VEX.
+fn report() -> Value {
+    json!({
+        "bomFormat": "CycloneDX",
+        "metadata": {"properties": [{"name": "cadence:unchecked_components", "value": "3"}]},
+        "components": [{"bom-ref": "component-1", "name": "Django", "version": "2.2.0"}],
+        "vulnerabilities": [
+            {
+                "id": "CVE-2026-1111",
+                "ratings": [{"severity": "medium"}],
+                "affects": [{"ref": "component-1"}],
+                "properties": [{"name": "cadence:fixed_version", "value": "2.2.1"}]
+            },
+            {
+                "id": "CVE-2026-2222",
+                "ratings": [{"severity": "critical"}],
+                "affects": [{"ref": "component-1"}],
+                "analysis": {"state": "not_affected", "justification": "code_not_reachable"}
+            }
+        ]
+    })
+}
+
+/// Runs the gate on a runner, the mock answering 503 `unavailable.0` times, asking to wait
+/// `unavailable.1` seconds, and gives what was shown and what was asked.
+fn gate(
+    case: &str,
+    fail_on: &str,
+    on_unavailable: &str,
+    unavailable: (usize, u32),
+) -> (String, Vec<Value>) {
+    let script = temp_file(
+        "run_artifacts",
+        &format!("gate_{case}.mel"),
+        &GATE_SCRIPT
+            .replace("|FAIL_ON()", &format!("|{fail_on}()"))
+            .replace("|ON_UNAVAILABLE()", &format!("|{on_unavailable}()")),
+    );
+    let mock = api_server();
+    mock.state.lock().unwrap().unavailable = unavailable;
+    let volume = volume(&format!("gate_{case}"), &[]);
+    std::fs::write(volume.join("sbom.cdx.json"), r#"{"bomFormat":"CycloneDX"}"#).unwrap();
+    std::fs::write(volume.join("vex.json"), r#"{"statements":[]}"#).unwrap();
+
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+        .to_string();
+    let runner_log = temp_path("run_artifacts", &format!("gate_{case}_runner.log"));
+    let group = "35435435-0354-0354-0354-354354354354";
+    let (recv_key, send_key) = (
+        "2f6e2a2e-6b4b-5a2e-9b3e-2f6a2e6b4b5a",
+        "5a2e6b4b-2f6e-2a2e-9b3e-6b4b5a2e2f6a",
+    );
+    let mut runner = melodium()
+        .args(["dist", "--localhost", "--port", &port, "--wait", "60"])
+        .args(["--duration", "300"])
+        .env("MELODIUM_GROUP_ID", group)
+        .env("MELODIUM_DIST_RECV_KEY", recv_key)
+        .env("MELODIUM_DIST_SEND_KEY", send_key)
+        .env("MELODIUM_API_URL", &mock.address)
+        .env("MELODIUM_API_TOKEN", RUN_TOKEN)
+        .env("MELODIUM_RUN_ID", RUN_ID)
+        .env("MELODIUM_RUN_VOLUMES", "data")
+        .env("MELODIUM_RUN_VOLUME_data", &volume)
+        .stdout(std::fs::File::create(&runner_log).unwrap())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while TcpStream::connect(format!("127.0.0.1:{port}")).is_err() {
+        assert!(started.elapsed().as_secs() < 30, "runner not listening");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let output = melodium()
+        .arg(&script)
+        .args(["--port", &port])
+        .env("MELODIUM_GROUP_ID", group)
+        .env("MELODIUM_SECRET_DIST_REMOTE_KEY", recv_key)
+        .env("MELODIUM_SECRET_DIST_SELF_KEY", send_key)
+        .env_remove("MELODIUM_API_URL")
+        .env_remove("MELODIUM_API_TOKEN")
+        .env_remove("MELODIUM_RUN_ID")
+        .output()
+        .unwrap();
+    let _ = runner.kill();
+    let _ = runner.wait();
+    let shown = format!(
+        "{}{}\nrunner:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+        std::fs::read_to_string(&runner_log).unwrap_or_default()
+    );
+    let matches = mock.state.lock().unwrap().matches.clone();
+    let _ = std::fs::remove_dir_all(&volume);
+    (shown, matches)
+}
+
+fn gates_show_findings_after_retrying() {
+    let (shown, matches) = gate("passing", "high", "fail", (1, 1));
+    assert_contains(
+        &shown,
+        "Vulnerabilities: 1 found, 1 suppressed, 3 components not checked",
+    );
+    assert_contains(&shown, "CVE-2026-1111");
+    assert_contains(&shown, "not_affected, code_not_reachable");
+    assert_contains(&shown, "gate: passed");
+    assert_contains(&shown, "gate: finished");
+    assert!(!shown.contains("gate: failed"), "{}", shown);
+    // Below the severity failed on.
+    assert!(!shown.contains("gate: vulnerable"), "{}", shown);
+    let asked = json!({
+        "artifact": "app-sbom",
+        "path": "sbom.cdx.json",
+        "vex": [{"artifact": "app-vex", "path": "vex.json"}]
+    });
+    assert_eq!(matches, [asked.clone(), asked], "{}", shown);
+}
+
+fn gates_fail_from_their_severity() {
+    let (shown, _) = gate("failing", "medium", "fail", (0, 0));
+    assert_contains(&shown, "gate: vulnerable");
+    assert_contains(&shown, "gate: failed");
+    assert_contains(&shown, "gate: finished");
+    assert_contains(&shown, "1 vulnerabilities of severity medium or above");
+    assert!(!shown.contains("gate: passed"), "{}", shown);
+}
+
+fn gates_without_report_warn_or_fail() {
+    // Asked to wait longer than the gate does: no other attempt.
+    let (shown, matches) = gate("warning", "high", "warn", (1, 600));
+    assert_contains(&shown, "Vulnerabilities not checked");
+    assert_contains(&shown, "gate: passed");
+    assert_contains(&shown, "gate: finished");
+    assert_eq!(matches.len(), 1, "{}", shown);
+
+    let (shown, _) = gate("unavailable", "high", "fail", (1, 600));
+    assert_contains(&shown, "Vulnerabilities not checked");
+    assert_contains(&shown, "gate: failed");
+    assert!(!shown.contains("gate: passed"), "{}", shown);
+}
+
 pub fn run_cases() -> ! {
     let mut cases: Vec<(&str, fn())> = Vec::new();
     cases.push((
@@ -1064,6 +1232,22 @@ pub fn run_cases() -> ! {
         "steps_push_sboms_they_make_as_evidence",
         steps_push_sboms_they_make_as_evidence,
     ));
+    // The step pushing the evidence runs `true`.
+    #[cfg(unix)]
+    cases.extend([
+        (
+            "gates_show_findings_after_retrying",
+            gates_show_findings_after_retrying as fn(),
+        ),
+        (
+            "gates_fail_from_their_severity",
+            gates_fail_from_their_severity,
+        ),
+        (
+            "gates_without_report_warn_or_fail",
+            gates_without_report_warn_or_fail,
+        ),
+    ]);
     tester::cases(&cases)
 }
 

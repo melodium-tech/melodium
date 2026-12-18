@@ -208,6 +208,9 @@ The file at `path` of `filesystem` is pushed as the artifact `name` of the run, 
 received:
 - `sbom`: a software bill of materials, CycloneDX or SPDX JSON, which api.melodium.tech checks
   when the artifact is completed;
+- `vex`: exceptions to vulnerability findings ("not affected, because..."), OpenVEX JSON, or
+  CycloneDX JSON whose `vulnerabilities` carry an `analysis` state, which api.melodium.tech checks
+  and applies when asked about an SBOM (see `work/vulnerability::matchVulnerabilities`);
 - `vulnerability_report`, `test_report`, `license_report`;
 - `other`.
 

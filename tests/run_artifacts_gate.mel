@@ -1,0 +1,74 @@
+#!/usr/bin/env melodium
+#! name = run_artifacts_gate
+#! version = 0.1.0
+#! require = std:0.11.1 net:0.11.1 work:0.11.1 distrib:0.11.1 cicd:0.11.1 process:0.11.1
+
+use std/engine/util::startup
+use std/engine/log::logInfoMessage
+use std/engine/log::logError
+use std/flow::emit
+use std/data/map::|entry
+use std/ops/option::|wrap
+use net/ip::|localhost_ipv4
+use net/ip::|from_ipv4
+use process/command::|command
+use work/access::Access
+use work/access::|new_access
+use work/vulnerability::|evidence_file
+use distrib::start
+use cicd/artifact::|evidence
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::stopRunner
+use cicd/steps::stepOn
+use cicd/steps::checkVulnerabilities
+use cicd/vulnerability::Severity
+use cicd/vulnerability::OnUnavailable
+use cicd/vulnerability::|high
+use cicd/vulnerability::|medium
+use cicd/vulnerability::|fail
+use cicd/vulnerability::|warn
+
+// On the runner listening on `port`, pushes `sbom.cdx.json` and `vex.json` of the volume `data`
+// as evidence, then checks the vulnerabilities of the SBOM, failing on `FAIL_ON` and, without
+// report, doing `ON_UNAVAILABLE`.
+treatment main(const port: u16)
+  model runner: CicdRunnerEngine()
+{
+    startup()
+
+    emitAccess: emit<Access>(value=|new_access([|from_ipv4(|localhost_ipv4())], port, "env:MELODIUM_SECRET_DIST_REMOTE_KEY", "env:MELODIUM_SECRET_DIST_SELF_KEY"))
+    start[distributor=runner](params=|entry<string>("label", "gate"))
+    logStartError: logError(label="runner")
+    startup.trigger -> emitAccess.trigger,emit -> start.access
+    start.error -> logStartError.message
+
+    evidence: stepOn[runner=runner](
+        name="evidence",
+        commands=[|command("true", [])],
+        artifacts=[|evidence(|wrap<string>("data"), "sbom.cdx.json", "app-sbom", "sbom"), |evidence(|wrap<string>("data"), "vex.json", "app-vex", "vex")],
+        stop_on_failure=false
+    )
+    start.ready -> evidence.trigger
+
+    gate: checkVulnerabilities[runner=runner](
+        name="gate",
+        sbom=|evidence_file("app-sbom", "sbom.cdx.json"),
+        vex=[|evidence_file("app-vex", "vex.json")],
+        fail_on=|wrap<Severity>(|FAIL_ON()),
+        on_unavailable=|wrap<OnUnavailable>(|ON_UNAVAILABLE()),
+        stop_on_failure=false
+    )
+    evidence.finished -> gate.trigger
+
+    logPassed: logInfoMessage(label="gate", message="passed")
+    logFailed: logInfoMessage(label="gate", message="failed")
+    logVulnerable: logInfoMessage(label="gate", message="vulnerable")
+    logFinished: logInfoMessage(label="gate", message="finished")
+    gate.passed -----> logPassed.trigger
+    gate.failed -----> logFailed.trigger
+    gate.vulnerable -> logVulnerable.trigger
+    gate.finished ---> logFinished.trigger
+
+    stopRunner[runner=runner]()
+    gate.finished -> stopRunner.trigger
+}
