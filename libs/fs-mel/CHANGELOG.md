@@ -1,7 +1,7 @@
 
 # Changelog
 
-## [Unreleased]
+## [v0.11.2] (2026-12-18)
 
 - Setting modification times with write access on Windows, which needs it: `fs/archive::untar` on a rooted file system, such as a volume, failed on Windows with "Access is denied", directories never getting their times. Errors of `untar` name the entry they are about (#190).
 

@@ -1,7 +1,7 @@
 
 # Changelog
 
-## [Unreleased]
+## [v0.11.2] (2026-12-18)
 
 - Adding `metrics`, sampling the usage of the machine of a run and reporting it to api.melodium.tech, on Linux, macOS and Windows (#188).
 - Adding `work/vulnerability`: `matchVulnerabilities` asks api.melodium.tech for the vulnerabilities of an SBOM the run pushed as evidence, leaving out what its `vex` evidence excludes, and `|evidence_file` names such files. `vex` is documented as a kind of evidence (#184).

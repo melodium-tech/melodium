@@ -1,7 +1,7 @@
 
 # Changelog
 
-## [Unreleased]
+## [v0.11.2] (2026-12-18)
 
 - Adding `cicd/steps::checkVulnerabilities`, a step checking on a runner the vulnerabilities api.melodium.tech finds in an SBOM, failing on the severity given by `fail_on` (`cicd/vulnerability::|critical`, `|high`, `|medium`, `|low`), with `on_unavailable` (`|fail` or `|warn`). `cicd/steps::step` takes a `gate` input, and gives `vulnerable`, `gate_passed` and `gate_failed` (#184).
 - Documenting with `cicd/artifact::|evidence` how programs make SBOMs as commands of ordinary steps and push them as `sbom` evidence, the SBOM being the claim of the program that api.melodium.tech matches against known vulnerabilities: Trivy with `--format cyclonedx`, which needs no vulnerability database (`fs` for sources, `rootfs` for binaries built with `cargo auditable`, `image --input` for image archives), `cargo cyclonedx`, `@cyclonedx/cyclonedx-npm` or `npm sbom`, and `cyclonedx-py`; any CycloneDX or SPDX JSON is accepted (#177).

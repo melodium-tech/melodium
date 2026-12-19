@@ -1,7 +1,7 @@
 
 # Changelog
 
-## [Unreleased]
+## [v0.11.2] (2026-12-18)
 
 - Reading the outputs of spawned commands until their end: once the process exited, what was still in its pipes could be lost.
 - Discarding what spawned commands write on outputs left unconnected, instead of closing their pipes: the next write of the process failed, killing it with SIGPIPE on Unix (#186).
