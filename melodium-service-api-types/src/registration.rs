@@ -1,6 +1,4 @@
-use crate::{
-    deserialize_lang, serialize_lang, CountryCode, LanguageCode, OrganizationType, TimeZone, Uuid,
-};
+use crate::{CountryCode, LanguageCode, OrganizationType, TimeZone, Uuid, deserialize_lang, serialize_lang};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

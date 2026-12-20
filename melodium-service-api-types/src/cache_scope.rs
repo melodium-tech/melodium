@@ -23,3 +23,47 @@ pub struct CacheScope {
     pub caches: u64,
     pub size: u64,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct CacheScopeList {
+    /// By name.
+    pub scopes: Vec<CacheScope>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct NewCacheScopeRequest {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub readable_without_scope: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct CacheScopeUpdateRequest {
+    pub description: Option<String>,
+    pub readable_without_scope: bool,
+}
+
+/// The scope and, this once, its token.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct NewCacheScopeResponse {
+    pub scope: CacheScope,
+    pub value: String,
+}
+
+impl std::fmt::Debug for NewCacheScopeResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewCacheScopeResponse")
+            .field("scope", &self.scope)
+            .finish_non_exhaustive()
+    }
+}

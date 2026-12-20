@@ -7,6 +7,7 @@ mod artifact_token;
 mod audit;
 mod authentication;
 mod billing_period;
+mod cache;
 mod cache_scope;
 mod common;
 mod distant;
@@ -37,113 +38,47 @@ mod user_role;
 mod user_state;
 mod vex;
 
-pub use address::Address;
-pub use api::ApiVersion;
-pub use artifact::{
-    ArtifactEvent, ArtifactEventKind, ArtifactEventList, ArtifactList, ArtifactUpdateRequest,
-};
-pub use artifact_token::ArtifactToken;
-pub use audit::{
-    AuditAction, AuditActor, AuditActorKind, AuditChange, AuditEvent, AuditEventList,
-    AuditListRequest, AuditTarget, AuditTargetKind,
-};
-pub use authentication::{
-    Authentication, AuthenticationList, AuthenticationResponse, FailedAuthentication,
-    FailedAuthenticationList, GenericLogin, OrganizationMfaPolicy, PasswordAuthentication,
-    SecondFactorCode, SecondFactorLogin,
-};
-pub use billing_period::BillingPeriod;
-pub use cache_scope::CacheScope;
+pub use melodium_api_types::*;
 pub use chrono_tz::Tz as TimeZone;
 pub use codes_iso_3166::part_1::CountryCode;
 pub use codes_iso_4217::CurrencyCode;
 pub use codes_iso_639::part_1::LanguageCode;
-pub use common::{deserialize_lang, from_wire_name, serialize_lang, wire_name, ListRequest};
-pub use distant::Access;
-pub use execution_cluster::{
-    DetailedExecutionCluster, ExecutionClusterAuthenticationToken,
-    ExecutionClusterAuthenticationTokenList, ExecutionClusterList,
-    ExecutionClusterListOrganizationRequest, ExecutionClusterRemovalReason, ExecutionPool,
-    NewExecutionClusterAuthenticationToken, NewExecutionClusterAuthenticationTokenResponse,
-    SimpleExecutionCluster,
-};
-pub use execution_run::{
-    ExecutionReportingChunksDownloadUrls, ExecutionReportingDownloadUrl, ExecutionRun,
-    ExecutionRunAuthenticationToken, ExecutionRunAuthenticationTokenList, ExecutionRunContainer,
-    ExecutionRunErrorsResponse, ExecutionRunFilters, ExecutionRunGroup, ExecutionRunGroupList,
-    ExecutionRunList, ExecutionRunListOrganizationRequest, ExecutionRunListRequest,
-    ExecutionRunStatus, NewExecutionRunAuthenticationToken,
-    NewExecutionRunAuthenticationTokenResponse, PublicExecutionRun, PublicExecutionRunGroup,
-    PublicExecutionRunGroupList, PublicExecutionRunList, RunMachine, RunOutcome, RunProgram,
-    RunSource,
-};
+pub use address::{Address};
+pub use api::{ApiVersion};
+pub use artifact::{ArtifactEvent, ArtifactEventKind, ArtifactEventList, ArtifactList, ArtifactUpdateRequest};
+pub use artifact_token::{ArtifactToken, ArtifactTokenList, NewArtifactTokenRequest, NewArtifactTokenResponse};
+pub use audit::{AuditAction, AuditActor, AuditActorKind, AuditChange, AuditEvent, AuditEventList, AuditListRequest, AuditTarget, AuditTargetKind};
+pub use authentication::{Authentication, AuthenticationList, AuthenticationResponse, FailedAuthentication, FailedAuthenticationList, GenericLogin, OrganizationMfaPolicy, PasswordAuthentication, SecondFactorCode, SecondFactorLogin};
+pub use billing_period::{BillingPeriod};
+pub use cache::{Cache, CacheList, CacheRestore, CacheRestoreList};
+pub use cache_scope::{CacheScope, CacheScopeList, CacheScopeUpdateRequest, NewCacheScopeRequest, NewCacheScopeResponse};
+pub use common::{ListRequest, deserialize_lang, from_wire_name, serialize_lang, wire_name};
+pub use distant::{Access};
+pub use execution_cluster::{DetailedExecutionCluster, ExecutionClusterAuthenticationToken, ExecutionClusterAuthenticationTokenList, ExecutionClusterList, ExecutionClusterListOrganizationRequest, ExecutionClusterRemovalReason, ExecutionPool, NewExecutionClusterAuthenticationToken, NewExecutionClusterAuthenticationTokenResponse, SimpleExecutionCluster};
+pub use execution_run::{ExecutionReportingChunksDownloadUrls, ExecutionReportingDownloadUrl, ExecutionRun, ExecutionRunAuthenticationToken, ExecutionRunAuthenticationTokenList, ExecutionRunContainer, ExecutionRunErrorsResponse, ExecutionRunFilters, ExecutionRunGroup, ExecutionRunGroupList, ExecutionRunList, ExecutionRunListOrganizationRequest, ExecutionRunListRequest, ExecutionRunStatus, NewExecutionRunAuthenticationToken, NewExecutionRunAuthenticationTokenResponse, PublicExecutionRun, PublicExecutionRunGroup, PublicExecutionRunGroupList, PublicExecutionRunList, RunMachine, RunOutcome, RunProgram, RunSource};
 pub use image_alias::{ImageAlias, ImageAliasBoot, ImageAliasList, ImageAliasRequest};
-pub use inventory::{
-    ComplianceFlag, ComplianceFlagKind, ComplianceFlagOrigin, SbomWanted, VulnerabilityPolicy,
-    VulnerabilityPolicyAction, VulnerabilitySeverity,
-};
+pub use inventory::{ComplianceFlag, ComplianceFlagKind, ComplianceFlagOrigin, SbomWanted, VulnerabilityPolicy, VulnerabilityPolicyAction, VulnerabilitySeverity};
 pub use limits::{PlanCatalog, PlanCatalogEntry, PlanKind, PlanLimits};
-pub use melodium_api_types::*;
 pub use misc::{DemoRegistration, FeedbackForm};
 pub use money::{CurrencyMismatch, Money};
-pub use open_source::{
-    OpenSourceApplication, OpenSourceApplicationList, OpenSourceApplicationRequest,
-    OpenSourceApplicationStatus,
-};
-pub use organization::{
-    DetailedOrganization, Organization, OrganizationAuthorizations, OrganizationDisplayName,
-    OrganizationInviteArgs, OrganizationList,
-};
+pub use open_source::{OpenSourceApplication, OpenSourceApplicationList, OpenSourceApplicationRequest, OpenSourceApplicationStatus};
+pub use organization::{DetailedOrganization, Organization, OrganizationAuthorizations, OrganizationDisplayName, OrganizationInviteArgs, OrganizationList};
 pub use organization_artifact::{OrganizationArtifactList, OrganizationArtifactListRequest};
-pub use organization_type::OrganizationType;
+pub use organization_type::{OrganizationType};
 pub use plan::{Plan, PlanList};
-pub use project_migration::{
-    ProjectMigration, ProjectMigrationList, ProjectMigrationNew, ProjectMigrationStatus,
-};
+pub use project_migration::{ProjectMigration, ProjectMigrationList, ProjectMigrationNew, ProjectMigrationStatus};
 pub use provenance::{ProvenanceAlgorithm, ProvenanceKey, ProvenanceKeyList};
-pub use provider::{
-    Provider, ProviderApiCall, ProviderApiCallList, ProviderApiCallListOrganizationRequest,
-    ProviderApiCallListRequest, ProviderAuthentication, ProviderAuthenticationCredentials,
-    ProviderAuthenticationDetails, ProviderAuthenticationList, ProviderAuthenticationRequest,
-    ProviderAuthenticationZonesRequest, ProviderCallOrigin, ProviderImageInfo, ProviderImageList,
-    ProviderInstanceIdentifier, ProviderInstanceInfo, ProviderInstanceList,
-    ProviderInstanceListOrganizationRequest, ProviderInstanceListRequest, ProviderInstanceTypeInfo,
-    ProviderInstanceTypeList, ProviderLocation, ProviderNames, ProviderNaming, ProviderPermission,
-    ProviderPermissionReport, ProviderPermissionStatus, ProviderResource, ProviderResourceKind,
-    ProviderResourceList, ProviderResourceListOrganizationRequest, ProviderResourceListRequest,
-    ProviderZone, ProviderZoneKind, ProviderZones, ProviderZonesRequest, ReleaseByHandOutcome,
-    ReleaseByHandRequest, ReleaseByHandResponse, PROVIDER_NAMINGS, RESERVED_PROVIDER_NAMINGS,
-};
-pub use registration::{
-    AddressRegistration, GenericRegistration, NewUserRegistration, OrganizationRegistration,
-    UserRegistration,
-};
-pub use render::RenderGrant;
-pub use secret::{Secret, SecretRule, SecretUsage};
-pub use spawn_policy::{
-    default_attempts, default_currencies, NewSpawnPolicyVersion, OfferSelector, PolicyIssue,
-    PriceCurrency, Ranking, RuleEffect, RunCondition, SpawnDecision, SpawnDecisionDetail,
-    SpawnDecisionList, SpawnDecisionListRequest, SpawnDecisionOffer, SpawnDecisionOutcome,
-    SpawnLimits, SpawnOfferBoot, SpawnPolicy, SpawnPolicyActivation, SpawnPolicyReplay,
-    SpawnPolicyReplayRequest, SpawnPolicyState, SpawnPolicyTestOffer, SpawnPolicyTestRemoval,
-    SpawnPolicyTestRequest, SpawnPolicyTestResult, SpawnPolicyVersion, SpawnPolicyVersionSaved,
-    SpawnReplayChoice, SpawnReplayCost, SpawnReplayDecision, SpawnReplayExclusion,
-    SpawnReplayExclusions, SpawnReplayRemoval, SpawnReplayTotal, SpawnRule, UnknownPrice,
-    WorkerPort,
-};
-pub use storage_backend::{
-    StorageBackend, StorageBackendKind, StorageBackendRole, StorageBackendStatus, StorageRegion,
-};
+pub use provider::{PROVIDER_NAMINGS, Provider, ProviderApiCall, ProviderApiCallList, ProviderApiCallListOrganizationRequest, ProviderApiCallListRequest, ProviderAuthentication, ProviderAuthenticationCredentials, ProviderAuthenticationDetails, ProviderAuthenticationList, ProviderAuthenticationRequest, ProviderAuthenticationZonesRequest, ProviderCallOrigin, ProviderImageInfo, ProviderImageList, ProviderInstanceIdentifier, ProviderInstanceInfo, ProviderInstanceList, ProviderInstanceListOrganizationRequest, ProviderInstanceListRequest, ProviderInstanceTypeInfo, ProviderInstanceTypeList, ProviderLocation, ProviderNames, ProviderNaming, ProviderPermission, ProviderPermissionReport, ProviderPermissionStatus, ProviderResource, ProviderResourceKind, ProviderResourceList, ProviderResourceListOrganizationRequest, ProviderResourceListRequest, ProviderZone, ProviderZoneKind, ProviderZones, ProviderZonesRequest, RESERVED_PROVIDER_NAMINGS, ReleaseByHandOutcome, ReleaseByHandRequest, ReleaseByHandResponse};
+pub use registration::{AddressRegistration, GenericRegistration, NewUserRegistration, OrganizationRegistration, UserRegistration};
+pub use render::{RenderGrant};
+pub use secret::{NamedSecretAccess, NewSecretRequest, NewSecretRuleRequest, NewSecretVersionRequest, OrganizationSecretAccessList, OrganizationSecretAccessListRequest, RunSecretAccessList, Secret, SecretAccess, SecretAccessKind, SecretAccessList, SecretList, SecretRule, SecretRuleList, SecretUpdateRequest, SecretUsage, SecretValue};
+pub use spawn_policy::{NewSpawnPolicyVersion, OfferSelector, PolicyIssue, PriceCurrency, Ranking, RuleEffect, RunCondition, SpawnDecision, SpawnDecisionDetail, SpawnDecisionList, SpawnDecisionListRequest, SpawnDecisionOffer, SpawnDecisionOutcome, SpawnLimits, SpawnOfferBoot, SpawnPolicy, SpawnPolicyActivation, SpawnPolicyReplay, SpawnPolicyReplayRequest, SpawnPolicyState, SpawnPolicyTestOffer, SpawnPolicyTestRemoval, SpawnPolicyTestRequest, SpawnPolicyTestResult, SpawnPolicyVersion, SpawnPolicyVersionSaved, SpawnReplayChoice, SpawnReplayCost, SpawnReplayDecision, SpawnReplayExclusion, SpawnReplayExclusions, SpawnReplayRemoval, SpawnReplayTotal, SpawnRule, UnknownPrice, WorkerPort, default_attempts, default_currencies};
+pub use storage_backend::{NewStorageBackendRequest, StorageBackend, StorageBackendCheck, StorageBackendCheckStep, StorageBackendCorsRule, StorageBackendCorsRules, StorageBackendKind, StorageBackendList, StorageBackendOnlyCopy, StorageBackendOnlyCopyList, StorageBackendRole, StorageBackendStatus, StorageBackendUpdateRequest, StorageCredentials, StorageRegion};
 pub use subscription::{Subscription, SubscriptionList};
-pub use token_disclosure::{
-    TokenCheck, TokenDisclosure, TokenDisclosureKind, TokenDisclosureList, TokenDisclosureOutcome,
-    TokenDisclosureReporter, TokenRevocationRequest,
-};
+pub use token_disclosure::{TokenCheck, TokenDisclosure, TokenDisclosureKind, TokenDisclosureList, TokenDisclosureOutcome, TokenDisclosureReporter, TokenRevocationRequest};
 pub use user::{DetailedUser, SetPassword, User, UserProfile};
-pub use user_role::{
-    MemberRole, MemberRoleChange, UserRole, UserRoleOrganization, UserRoleOrganizationList,
-};
-pub use user_state::UserState;
+pub use user_role::{MemberRole, MemberRoleChange, UserRole, UserRoleOrganization, UserRoleOrganizationList};
+pub use user_state::{UserState};
 pub use vex::{VexJustification, VexStatement, VexStatus};
 
 #[cfg(test)]
@@ -153,9 +88,7 @@ mod unknown_values {
     /// A value from a newer API reads as `Unknown`, not as an error.
     #[test]
     fn an_unknown_string_reads_as_unknown() {
-        fn check<
-            T: serde::de::DeserializeOwned + serde::Serialize + PartialEq + std::fmt::Debug,
-        >(
+        fn check<T: serde::de::DeserializeOwned + serde::Serialize + PartialEq + std::fmt::Debug>(
             unknown: T,
         ) {
             for text in ["not a name".to_string(), wire_name(&unknown)] {
