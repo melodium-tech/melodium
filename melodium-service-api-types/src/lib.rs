@@ -92,8 +92,8 @@ pub use project_migration::{
 };
 pub use provenance::{ProvenanceAlgorithm, ProvenanceKey, ProvenanceKeyList};
 pub use provider::{
-    Provider, ProviderInstanceIdentifier, ProviderInstanceList, ProviderNaming, PROVIDER_NAMINGS,
-    RESERVED_PROVIDER_NAMINGS,
+    Provider, ProviderInstanceIdentifier, ProviderInstanceInfo, ProviderInstanceList,
+    ProviderNaming, PROVIDER_NAMINGS, RESERVED_PROVIDER_NAMINGS,
 };
 pub use registration::{
     AddressRegistration, GenericRegistration, NewUserRegistration, OrganizationRegistration,
