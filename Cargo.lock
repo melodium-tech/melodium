@@ -4563,6 +4563,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "melodium-api-types"
+version = "0.11.2"
+dependencies = [
+ "chrono",
+ "melodium-share",
+ "serde",
+ "serde_json",
+ "tsify-next",
+ "uuid",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "melodium-certs"
 version = "0.11.2"
 
@@ -7973,6 +7986,31 @@ name = "tsify-macros"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef1e2e93369379d0a527c7d6632b58c55d52db7a106d8afbde3b354f3a57a9f1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals 0.29.1",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "tsify-next"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d0f2208feeb5f7a6edb15a2389c14cd42480ef6417318316bb866da5806a61d"
+dependencies = [
+ "gloo-utils",
+ "serde",
+ "serde_json",
+ "tsify-next-macros",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "tsify-next-macros"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f81253930d0d388a3ab8fa4ae56da9973ab171ef833d1be2e9080fc3ce502bd6"
 dependencies = [
  "proc-macro2",
  "quote",

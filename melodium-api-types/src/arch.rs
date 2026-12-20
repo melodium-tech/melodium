@@ -1,0 +1,136 @@
+use serde::{Deserialize, Serialize};
+
+/// CPU architecture, named as in the OCI image specification (`GOARCH` values),
+/// with `wasm32` and `wasm64` for WebAssembly.
+///
+/// The names Rust uses (`x86_64`, `aarch64`, `i686`, `powerpc64le`, `loongarch64`, `mipsel`...) are also read,
+/// but architectures are always written with the OCI names.
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Arch {
+    #[serde(alias = "x86_64")]
+    Amd64,
+    #[serde(alias = "aarch64")]
+    Arm64,
+    #[serde(
+        rename = "386",
+        alias = "x86",
+        alias = "i686",
+        alias = "i586",
+        alias = "i386"
+    )]
+    I386,
+    #[serde(alias = "armv7")]
+    Arm,
+    #[serde(alias = "riscv64gc")]
+    Riscv64,
+    #[serde(alias = "powerpc64le")]
+    Ppc64le,
+    #[serde(alias = "powerpc64")]
+    Ppc64,
+    S390x,
+    #[serde(alias = "loongarch64")]
+    Loong64,
+    Mips,
+    #[serde(alias = "mipsel")]
+    Mipsle,
+    Mips64,
+    #[serde(alias = "mips64el")]
+    Mips64le,
+    #[serde(alias = "wasm")]
+    Wasm32,
+    Wasm64,
+    #[serde(other)]
+    Unknown,
+}
+
+impl std::fmt::Display for Arch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Arch::Amd64 => write!(f, "amd64"),
+            Arch::Arm64 => write!(f, "arm64"),
+            Arch::I386 => write!(f, "386"),
+            Arch::Arm => write!(f, "arm"),
+            Arch::Riscv64 => write!(f, "riscv64"),
+            Arch::Ppc64le => write!(f, "ppc64le"),
+            Arch::Ppc64 => write!(f, "ppc64"),
+            Arch::S390x => write!(f, "s390x"),
+            Arch::Loong64 => write!(f, "loong64"),
+            Arch::Mips => write!(f, "mips"),
+            Arch::Mipsle => write!(f, "mipsle"),
+            Arch::Mips64 => write!(f, "mips64"),
+            Arch::Mips64le => write!(f, "mips64le"),
+            Arch::Wasm32 => write!(f, "wasm32"),
+            Arch::Wasm64 => write!(f, "wasm64"),
+            _ => write!(f, "unknown"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arch_rust_aliases() {
+        for (alias, arch) in [
+            ("x86_64", Arch::Amd64),
+            ("aarch64", Arch::Arm64),
+            ("x86", Arch::I386),
+            ("i686", Arch::I386),
+            ("armv7", Arch::Arm),
+            ("riscv64gc", Arch::Riscv64),
+            ("powerpc64le", Arch::Ppc64le),
+            ("powerpc64", Arch::Ppc64),
+            ("loongarch64", Arch::Loong64),
+            ("mipsel", Arch::Mipsle),
+            ("mips64el", Arch::Mips64le),
+            ("wasm", Arch::Wasm32),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<Arch>(serde_json::json!(alias)).unwrap(),
+                arch
+            );
+        }
+        // Written with the OCI name.
+        assert_eq!(
+            serde_json::to_value(Arch::Amd64).unwrap(),
+            serde_json::json!("amd64")
+        );
+    }
+
+    #[test]
+    fn arch_names() {
+        for (arch, name) in [
+            (Arch::Amd64, "amd64"),
+            (Arch::Arm64, "arm64"),
+            (Arch::I386, "386"),
+            (Arch::Arm, "arm"),
+            (Arch::Riscv64, "riscv64"),
+            (Arch::Ppc64le, "ppc64le"),
+            (Arch::Ppc64, "ppc64"),
+            (Arch::S390x, "s390x"),
+            (Arch::Loong64, "loong64"),
+            (Arch::Mips, "mips"),
+            (Arch::Mipsle, "mipsle"),
+            (Arch::Mips64, "mips64"),
+            (Arch::Mips64le, "mips64le"),
+            (Arch::Wasm32, "wasm32"),
+            (Arch::Wasm64, "wasm64"),
+        ] {
+            assert_eq!(arch.to_string(), name);
+            assert_eq!(serde_json::to_value(arch).unwrap(), serde_json::json!(name));
+            assert_eq!(
+                serde_json::from_value::<Arch>(serde_json::json!(name)).unwrap(),
+                arch
+            );
+        }
+        assert_eq!(
+            serde_json::from_value::<Arch>(serde_json::json!("sparc64")).unwrap(),
+            Arch::Unknown
+        );
+    }
+}

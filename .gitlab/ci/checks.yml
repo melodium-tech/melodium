@@ -13,6 +13,8 @@ include:
     - cargo check --package melodium-lang --locked
     - cargo check --package melodium-lang --locked --features restitution
     - cargo check --package melodium-share --locked
+    - cargo check --package melodium-api-types --locked
+    - cargo check --package melodium-api-types --locked --features typescript
     - cargo check --package melodium-distribution --locked
     - cargo check --package melodium-doc --locked
     - cargo check --package melodium-engine --locked
