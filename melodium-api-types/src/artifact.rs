@@ -1,4 +1,4 @@
-use crate::{DateTime, Uuid};
+use crate::{DateTime, StorageRequest, Uuid};
 use serde::{Deserialize, Serialize};
 
 /// Who reads an artifact, independently of its run: a public run can hold private artifacts, a
@@ -147,4 +147,25 @@ pub struct ArtifactCopy {
     /// `Cadence.CI` for the managed bucket.
     pub backend_name: String,
     pub state: ArtifactCopyState,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ArtifactFileDownload {
+    pub path: String,
+    pub size: u64,
+    pub sha256: Option<String>,
+    pub media_type: String,
+    pub download: StorageRequest,
+}
+
+/// What the stable address of an artifact of several files answers: no archive is built on the
+/// server, each file has its own download.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ArtifactDownload {
+    pub artifact: Artifact,
+    pub files: Vec<ArtifactFileDownload>,
 }

@@ -18,8 +18,9 @@ mod vulnerability;
 pub use api::ApiResponse;
 pub use arch::Arch;
 pub use artifact::{
-    Artifact, ArtifactAccess, ArtifactCopy, ArtifactCopyState, ArtifactEvidence, ArtifactFile,
-    ArtifactPushRequest, ArtifactPushResponse, ArtifactRetention, ArtifactState,
+    Artifact, ArtifactAccess, ArtifactCopy, ArtifactCopyState, ArtifactDownload, ArtifactEvidence,
+    ArtifactFile, ArtifactFileDownload, ArtifactPushRequest, ArtifactPushResponse,
+    ArtifactRetention, ArtifactState,
 };
 pub use cache::{CacheRestoreRequest, CacheRestoreResponse};
 pub use gpu::Gpu;
