@@ -169,3 +169,24 @@ pub struct ArtifactDownload {
     pub artifact: Artifact,
     pub files: Vec<ArtifactFileDownload>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evidence_is_optional() {
+        let request: ArtifactPushRequest = serde_json::from_str(r#"{"name":"bom"}"#).unwrap();
+        assert!(request.evidence.is_none() && !request.lock);
+        let request: ArtifactPushRequest =
+            serde_json::from_str(r#"{"name":"scan","evidence":"vulnerability_report"}"#).unwrap();
+        assert_eq!(
+            request.evidence,
+            Some(ArtifactEvidence::VulnerabilityReport)
+        );
+        assert!(
+            serde_json::from_str::<ArtifactPushRequest>(r#"{"name":"x","evidence":"photo"}"#)
+                .is_err()
+        );
+    }
+}

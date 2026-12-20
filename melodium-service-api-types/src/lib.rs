@@ -1,0 +1,141 @@
+#![doc = include_str!("../README.md")]
+
+mod address;
+mod api;
+mod artifact;
+mod artifact_token;
+mod audit;
+mod authentication;
+mod billing_period;
+mod cache_scope;
+mod common;
+mod execution_run;
+mod image_alias;
+mod inventory;
+mod limits;
+mod misc;
+mod open_source;
+mod organization;
+mod organization_type;
+mod plan;
+mod project_migration;
+mod provenance;
+mod provider;
+mod registration;
+mod render;
+mod secret;
+mod spawn_policy;
+mod storage_backend;
+mod subscription;
+mod token_disclosure;
+mod user;
+mod user_role;
+mod user_state;
+mod vex;
+
+pub use address::Address;
+pub use api::ApiVersion;
+pub use artifact::ArtifactList;
+pub use artifact_token::ArtifactToken;
+pub use audit::{
+    AuditAction, AuditActor, AuditActorKind, AuditChange, AuditEvent, AuditEventList,
+    AuditListRequest, AuditTarget, AuditTargetKind,
+};
+pub use authentication::{
+    Authentication, AuthenticationList, AuthenticationResponse, FailedAuthentication,
+    FailedAuthenticationList, GenericLogin, OrganizationMfaPolicy, PasswordAuthentication,
+    SecondFactorCode, SecondFactorLogin,
+};
+pub use billing_period::BillingPeriod;
+pub use cache_scope::CacheScope;
+pub use chrono_tz::Tz as TimeZone;
+pub use codes_iso_3166::part_1::CountryCode;
+pub use codes_iso_4217::CurrencyCode;
+pub use codes_iso_639::part_1::LanguageCode;
+pub use common::{deserialize_lang, from_wire_name, serialize_lang, wire_name, ListRequest};
+pub use execution_run::{
+    ExecutionReportingChunksDownloadUrls, ExecutionReportingDownloadUrl, ExecutionRun,
+    ExecutionRunContainer, ExecutionRunErrorsResponse, ExecutionRunListRequest, ExecutionRunStatus,
+    PublicExecutionRun, PublicExecutionRunGroup, PublicExecutionRunGroupList,
+    PublicExecutionRunList, RunMachine, RunProgram, RunSource,
+};
+pub use image_alias::{ImageAlias, ImageAliasBoot};
+pub use inventory::{
+    ComplianceFlag, ComplianceFlagKind, ComplianceFlagOrigin, SbomWanted, VulnerabilityPolicy,
+    VulnerabilityPolicyAction, VulnerabilitySeverity,
+};
+pub use limits::{PlanCatalog, PlanCatalogEntry, PlanKind, PlanLimits};
+pub use melodium_api_types::*;
+pub use misc::{DemoRegistration, FeedbackForm};
+pub use open_source::{
+    OpenSourceApplication, OpenSourceApplicationList, OpenSourceApplicationRequest,
+    OpenSourceApplicationStatus,
+};
+pub use organization::{
+    DetailedOrganization, Organization, OrganizationAuthorizations, OrganizationDisplayName,
+    OrganizationInviteArgs, OrganizationList,
+};
+pub use organization_type::OrganizationType;
+pub use plan::{Plan, PlanList};
+pub use project_migration::{
+    ProjectMigration, ProjectMigrationList, ProjectMigrationNew, ProjectMigrationStatus,
+};
+pub use provenance::{ProvenanceAlgorithm, ProvenanceKey, ProvenanceKeyList};
+pub use provider::{
+    Provider, ProviderInstanceIdentifier, ProviderNaming, PROVIDER_NAMINGS,
+    RESERVED_PROVIDER_NAMINGS,
+};
+pub use registration::{
+    AddressRegistration, GenericRegistration, NewUserRegistration, OrganizationRegistration,
+    UserRegistration,
+};
+pub use render::RenderGrant;
+pub use secret::{Secret, SecretRule, SecretUsage};
+pub use spawn_policy::{
+    default_attempts, default_currencies, OfferSelector, PolicyIssue, PriceCurrency, Ranking,
+    RuleEffect, RunCondition, SpawnLimits, SpawnOfferBoot, SpawnPolicy, SpawnPolicyVersion,
+    SpawnPolicyVersionSaved, SpawnRule, UnknownPrice, WorkerPort,
+};
+pub use storage_backend::{
+    StorageBackend, StorageBackendKind, StorageBackendRole, StorageBackendStatus,
+};
+pub use subscription::{Subscription, SubscriptionList};
+pub use token_disclosure::{
+    TokenCheck, TokenDisclosure, TokenDisclosureKind, TokenDisclosureList, TokenDisclosureOutcome,
+    TokenDisclosureReporter, TokenRevocationRequest,
+};
+pub use user::{DetailedUser, SetPassword, User, UserProfile};
+pub use user_role::{
+    MemberRole, MemberRoleChange, UserRole, UserRoleOrganization, UserRoleOrganizationList,
+};
+pub use user_state::UserState;
+pub use vex::{VexJustification, VexStatement, VexStatus};
+
+#[cfg(test)]
+mod unknown_values {
+    use super::*;
+
+    /// A value from a newer API reads as `Unknown`, not as an error.
+    #[test]
+    fn an_unknown_string_reads_as_unknown() {
+        fn check<
+            T: serde::de::DeserializeOwned + serde::Serialize + PartialEq + std::fmt::Debug,
+        >(
+            unknown: T,
+        ) {
+            for text in ["not a name".to_string(), wire_name(&unknown)] {
+                let read: T = serde_json::from_value(serde_json::Value::from(text)).unwrap();
+                assert_eq!(read, unknown);
+            }
+            assert_eq!(from_wire_name::<T>("not a name"), None);
+        }
+        check(OrganizationType::Unknown);
+        check(ServiceMode::Unknown);
+        check(UserRole::Unknown);
+        check(UserState::Unknown);
+        check(TokenDisclosureKind::Unknown);
+        check(Provider::Unknown);
+        check(StorageBackendKind::Unknown);
+        check(ProvenanceAlgorithm::Unknown);
+    }
+}

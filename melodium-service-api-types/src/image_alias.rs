@@ -1,0 +1,29 @@
+use crate::{DateTime, Provider, Uuid};
+use serde::{Deserialize, Serialize};
+
+/// How an aliased image is bootstrapped, so that a custom image doesn't need tagging.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(rename_all = "snake_case")]
+pub enum ImageAliasBoot {
+    /// It runs cloud-init at boot (Linux).
+    #[default]
+    CloudInit,
+    /// It runs an SSH server accepting a key given at creation (#157, #158).
+    Ssh,
+}
+
+/// What an alias names on one provider.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ImageAlias {
+    pub alias: String,
+    pub provider: Provider,
+    /// What a spawn sends: a Scaleway image id or marketplace label, an AMI id.
+    pub reference: String,
+    pub boot: ImageAliasBoot,
+    pub set_by_user_id: Option<Uuid>,
+    pub set_date: DateTime,
+}
