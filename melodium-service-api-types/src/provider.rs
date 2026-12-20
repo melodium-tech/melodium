@@ -1,4 +1,4 @@
-use crate::Uuid;
+use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -142,4 +142,34 @@ impl fmt::Display for Provider {
 pub struct ProviderInstanceIdentifier {
     pub provider: Provider,
     pub id: Uuid,
+}
+
+// ── Instance status ───────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderInstanceInfo {
+    pub id: Uuid,
+    pub authentication_id: Uuid,
+    pub provider_instance_id: String,
+    pub provider: Provider,
+    pub instance_type: String,
+    pub zone: String,
+    pub ip_addresses: Vec<String>,
+    pub status: String,
+    pub spawn_date: DateTime,
+    pub terminate_date: Option<DateTime>,
+    /// Execution run this instance was spawned for, if any.
+    pub execution_run_id: Option<Uuid>,
+    /// Actual provisioned root disk size, in MB. May differ from what the execution
+    /// run requested.
+    pub storage_mb: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderInstanceList {
+    pub list: Vec<ProviderInstanceInfo>,
 }

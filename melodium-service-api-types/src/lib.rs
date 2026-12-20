@@ -9,6 +9,7 @@ mod authentication;
 mod billing_period;
 mod cache_scope;
 mod common;
+mod distant;
 mod execution_run;
 mod image_alias;
 mod inventory;
@@ -16,6 +17,7 @@ mod limits;
 mod misc;
 mod open_source;
 mod organization;
+mod organization_artifact;
 mod organization_type;
 mod plan;
 mod project_migration;
@@ -35,7 +37,9 @@ mod vex;
 
 pub use address::Address;
 pub use api::ApiVersion;
-pub use artifact::ArtifactList;
+pub use artifact::{
+    ArtifactEvent, ArtifactEventKind, ArtifactEventList, ArtifactList, ArtifactUpdateRequest,
+};
 pub use artifact_token::ArtifactToken;
 pub use audit::{
     AuditAction, AuditActor, AuditActorKind, AuditChange, AuditEvent, AuditEventList,
@@ -53,11 +57,16 @@ pub use codes_iso_3166::part_1::CountryCode;
 pub use codes_iso_4217::CurrencyCode;
 pub use codes_iso_639::part_1::LanguageCode;
 pub use common::{deserialize_lang, from_wire_name, serialize_lang, wire_name, ListRequest};
+pub use distant::Access;
 pub use execution_run::{
     ExecutionReportingChunksDownloadUrls, ExecutionReportingDownloadUrl, ExecutionRun,
-    ExecutionRunContainer, ExecutionRunErrorsResponse, ExecutionRunListRequest, ExecutionRunStatus,
-    PublicExecutionRun, PublicExecutionRunGroup, PublicExecutionRunGroupList,
-    PublicExecutionRunList, RunMachine, RunProgram, RunSource,
+    ExecutionRunAuthenticationToken, ExecutionRunAuthenticationTokenList, ExecutionRunContainer,
+    ExecutionRunErrorsResponse, ExecutionRunFilters, ExecutionRunGroup, ExecutionRunGroupList,
+    ExecutionRunList, ExecutionRunListOrganizationRequest, ExecutionRunListRequest,
+    ExecutionRunStatus, NewExecutionRunAuthenticationToken,
+    NewExecutionRunAuthenticationTokenResponse, PublicExecutionRun, PublicExecutionRunGroup,
+    PublicExecutionRunGroupList, PublicExecutionRunList, RunMachine, RunOutcome, RunProgram,
+    RunSource,
 };
 pub use image_alias::{ImageAlias, ImageAliasBoot};
 pub use inventory::{
@@ -75,6 +84,7 @@ pub use organization::{
     DetailedOrganization, Organization, OrganizationAuthorizations, OrganizationDisplayName,
     OrganizationInviteArgs, OrganizationList,
 };
+pub use organization_artifact::{OrganizationArtifactList, OrganizationArtifactListRequest};
 pub use organization_type::OrganizationType;
 pub use plan::{Plan, PlanList};
 pub use project_migration::{
@@ -82,7 +92,7 @@ pub use project_migration::{
 };
 pub use provenance::{ProvenanceAlgorithm, ProvenanceKey, ProvenanceKeyList};
 pub use provider::{
-    Provider, ProviderInstanceIdentifier, ProviderNaming, PROVIDER_NAMINGS,
+    Provider, ProviderInstanceIdentifier, ProviderInstanceList, ProviderNaming, PROVIDER_NAMINGS,
     RESERVED_PROVIDER_NAMINGS,
 };
 pub use registration::{
