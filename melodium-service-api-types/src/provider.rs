@@ -1,4 +1,4 @@
-use crate::{DateTime, Uuid};
+use crate::{DateTime, HttpMethod, Uuid};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -136,12 +136,269 @@ impl fmt::Display for Provider {
     }
 }
 
+/// A provider and its names, as the API serves them (`GET /provider-zones`, #178).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderNames {
+    /// Its name, as everywhere in the API.
+    pub provider: Provider,
+    /// Accepted wherever the name is.
+    pub short_name: String,
+    /// For people.
+    pub display_name: String,
+}
+
+impl ProviderNames {
+    /// Every provider the API knows.
+    pub fn all() -> Vec<ProviderNames> {
+        PROVIDER_NAMINGS
+            .iter()
+            .map(|(provider, naming)| ProviderNames {
+                provider: provider.clone(),
+                short_name: naming.short_name.to_string(),
+                display_name: naming.display_name.to_string(),
+            })
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceIdentifier {
     pub provider: Provider,
     pub id: Uuid,
+}
+
+/// a single zone given as `"zone": "fr-par-2"`, the shape before, is still read.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(tag = "provider", rename_all = "snake_case")]
+pub enum ProviderAuthenticationCredentials {
+    #[serde(alias = "scw")]
+    Scaleway {
+        api_key: String,
+        project_id: String,
+        #[serde(alias = "zone", deserialize_with = "zones_or_zone")]
+        zones: Vec<String>,
+    },
+    #[serde(rename = "amazon", alias = "aws")]
+    Aws {
+        access_key_id: String,
+        secret_access_key: String,
+        project_id: String,
+        #[serde(alias = "zone", deserialize_with = "zones_or_zone")]
+        zones: Vec<String>,
+    },
+    /// An API token (`api-bridge.clever-cloud.com`) of a user who may create and delete
+    /// applications in `organisation_id` (`orga_...`). Clever Cloud doesn't tell an API token's
+    /// expiry to the token itself: give it, so that admins are warned ahead.
+    #[serde(alias = "cc")]
+    CleverCloud {
+        token: String,
+        organisation_id: String,
+        #[serde(alias = "zone", deserialize_with = "zones_or_zone")]
+        zones: Vec<String>,
+        #[serde(default)]
+        token_expiration: Option<DateTime>,
+    },
+}
+
+/// Same as `ProviderAuthenticationCredentials`, but without secrets, for responses.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(tag = "provider", rename_all = "snake_case")]
+pub enum ProviderAuthenticationDetails {
+    #[serde(alias = "scw")]
+    Scaleway {
+        project_id: String,
+        zones: Vec<String>,
+    },
+    #[serde(rename = "amazon", alias = "aws")]
+    Aws {
+        project_id: String,
+        zones: Vec<String>,
+    },
+    #[serde(alias = "cc")]
+    CleverCloud {
+        organisation_id: String,
+        zones: Vec<String>,
+        token_expiration: Option<DateTime>,
+    },
+}
+
+/// What a provider calls the places a credential covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderZoneKind {
+    /// A zone of the provider (Scaleway `fr-par-2`, Clever Cloud `par`).
+    Zone,
+    /// A region, the provider picking the zone in it (AWS `eu-west-3`).
+    Region,
+}
+
+/// A point on Earth, in decimal degrees (WGS 84).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderLocation {
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+/// A zone the API knows (#177), with what holds for it. A credential may still cover a zone
+/// the API doesn't know: its check at registration decides, and such a zone has no country.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderZone {
+    pub provider: Provider,
+    /// As credentials give it.
+    pub zone: String,
+    pub kind: ProviderZoneKind,
+    /// Where it is, as the provider names it.
+    pub name: String,
+    /// ISO 3166-1 alpha-2.
+    pub country: String,
+    /// Where it is, as precise as the provider says, to the city at best (Scaleway's zones are on
+    /// their region's city, AWS regions named after a state or country on the city AWS's map
+    /// shows): for a map, never to tell data centers apart.
+    pub location: ProviderLocation,
+    /// In the European Union.
+    pub eu: bool,
+    /// In the European Economic Area, or Switzerland (as spawn policies' `EEA`).
+    pub eea: bool,
+    /// Clever Cloud only: whether TCP redirections, which workers need, are verified there.
+    /// A zone where they aren't is checked when a credential is registered.
+    pub tcp_redirections_verified: Option<bool>,
+    /// A contract the provider requires before using the zone: `hds` (French health data
+    /// hosting) on Clever Cloud.
+    pub contract: Option<String>,
+}
+
+/// `GET /provider-zones?provider=...`: only that provider, its zones and storage regions. Its
+/// name or short name; a provider the API doesn't know is refused (400).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderZonesRequest {
+    #[serde(default)]
+    pub provider: Option<Provider>,
+}
+
+/// The providers, zones and storage regions the API knows (`GET /provider-zones`, #177, #178).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderZones {
+    /// The providers, with their short and display names (#178).
+    pub providers: Vec<ProviderNames>,
+    /// Where runs spawn: zones a provider credential may cover.
+    pub compute: Vec<ProviderZone>,
+    /// Where storage backends may be.
+    pub storage: Vec<super::StorageRegion>,
+}
+
+/// Zones as a list, or one zone as a string: `"zone": "fr-par-2"`, the shape before #174.
+fn zones_or_zone<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(zone) => vec![zone],
+        OneOrMany::Many(zones) => zones,
+    })
+}
+
+/// The zones a registered key covers from now on (#174), replacing those it had.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(deny_unknown_fields)]
+pub struct ProviderAuthenticationZonesRequest {
+    pub zones: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderAuthenticationRequest {
+    pub organization_id: Uuid,
+    pub name: String,
+    pub credentials: ProviderAuthenticationCredentials,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderAuthentication {
+    pub id: Uuid,
+    pub organization_id: Uuid,
+    pub name: String,
+    pub details: ProviderAuthenticationDetails,
+    pub added_date: DateTime,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderAuthenticationList {
+    pub list: Vec<ProviderAuthentication>,
+}
+
+// ── Shared instance / catalog types ──────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderInstanceTypeInfo {
+    pub provider: Provider,
+    pub name: String,
+    pub vcpu: u32,
+    pub memory_mb: u64,
+    pub storage_gb: u64,
+    pub arch: String,
+    pub dedicated_cpu: bool,
+    pub info_cpu: String,
+    pub available_zones: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderInstanceTypeList {
+    pub list: Vec<ProviderInstanceTypeInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderImageInfo {
+    pub provider: Provider,
+    pub id: String,
+    pub name: String,
+    pub arch: String,
+    pub os: String,
+    pub version: String,
+    pub zone: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderImageList {
+    pub list: Vec<ProviderImageInfo>,
 }
 
 // ── Instance status ───────────────────────────────────────────────────────────
@@ -172,4 +429,270 @@ pub struct ProviderInstanceInfo {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceList {
     pub list: Vec<ProviderInstanceInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderInstanceListRequest {
+    pub offset: Option<u32>,
+    pub limit: Option<u32>,
+    pub before: Option<DateTime>,
+    #[serde(default)]
+    pub active_first: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderInstanceListOrganizationRequest {
+    pub organization_id: Uuid,
+    pub options: ProviderInstanceListRequest,
+}
+
+// ── Resources and audit ───────────────────────────────────────────────────────
+
+/// Kind of resource created on a provider account for a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ProviderResourceKind {
+    Server,
+    Ip,
+    Volume,
+    SecurityGroup,
+    /// A platform application running the worker (Clever Cloud).
+    Application,
+    #[serde(other)]
+    Unknown,
+}
+
+/// A resource created on a provider account for a run, and where its release stands.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderResource {
+    pub id: Uuid,
+    pub provider: Provider,
+    pub authentication_id: Uuid,
+    pub execution_run_id: Uuid,
+    pub zone: String,
+    pub kind: ProviderResourceKind,
+    /// ID on the provider side.
+    pub provider_resource_id: String,
+    pub created_date: DateTime,
+    /// Found on the account when checking nothing was left behind, rather than recorded when
+    /// created (its creation response was lost).
+    pub discovered: bool,
+    pub release_requested_date: Option<DateTime>,
+    /// Set once the provider confirmed the resource no longer exists.
+    pub released_date: Option<DateTime>,
+    pub release_attempts: u32,
+    pub last_release_attempt_date: Option<DateTime>,
+    pub last_release_error: Option<String>,
+    /// Its release keeps failing: pending for an hour or more, or failing 10 passes in a row.
+    #[serde(default)]
+    pub release_stuck: bool,
+    /// Its spawn's release was closed by an Admin without the provider confirming it gone.
+    #[serde(default)]
+    pub released_by_hand: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderResourceList {
+    pub list: Vec<ProviderResource>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderResourceListRequest {
+    pub offset: Option<u32>,
+    pub limit: Option<u32>,
+    pub before: Option<DateTime>,
+    pub execution_run_id: Option<Uuid>,
+    /// Only resources not released yet.
+    #[serde(default)]
+    pub unreleased_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderResourceListOrganizationRequest {
+    pub organization_id: Uuid,
+    pub options: ProviderResourceListRequest,
+}
+
+/// Why a provider API call was made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ProviderCallOrigin {
+    /// Listing instance types or images for a user.
+    Catalog,
+    /// Listing instance types and images to pick the instance of a run.
+    Selection,
+    /// Creating the instance of a run.
+    Spawn,
+    /// Deleting the resources of a run.
+    Release,
+    /// Looking for resources of a run left on the account after release.
+    Sweep,
+    /// Checking new credentials allow every call runs need, before registering them.
+    PermissionCheck,
+    /// Listing what the account holds, to find resources the platform has no record of.
+    Reconciliation,
+    #[serde(other)]
+    Unknown,
+}
+
+/// One HTTP request sent to a provider API with the organization's credentials. Credentials and
+/// cloud-init user data are never kept.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderApiCall {
+    pub id: Uuid,
+    pub organization_id: Uuid,
+    pub provider: Provider,
+    /// `None` once the credentials were deleted along with their organization.
+    pub authentication_id: Option<Uuid>,
+    pub execution_run_id: Option<Uuid>,
+    /// User whose request led to the call, `None` when the API acted on its own.
+    pub user_id: Option<Uuid>,
+    pub origin: ProviderCallOrigin,
+    pub operation: String,
+    pub method: HttpMethod,
+    pub url: String,
+    pub request_body: Option<String>,
+    /// `None` when no response was received.
+    pub response_status: Option<u16>,
+    /// Kept for calls changing the account and for failures, truncated to 16 KiB.
+    pub response_body: Option<String>,
+    pub error: Option<String>,
+    pub call_date: DateTime,
+    pub duration_ms: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderApiCallList {
+    pub list: Vec<ProviderApiCall>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderApiCallListRequest {
+    pub offset: Option<u32>,
+    pub limit: Option<u32>,
+    pub before: Option<DateTime>,
+    pub execution_run_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderApiCallListOrganizationRequest {
+    pub organization_id: Uuid,
+    pub options: ProviderApiCallListRequest,
+}
+
+// ── Permission check ──────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ProviderPermissionStatus {
+    Granted,
+    Missing,
+    /// The provider gave no answer telling either way.
+    Unverified,
+    #[serde(other)]
+    Unknown,
+}
+
+/// One permission the credentials need, and whether they have it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderPermission {
+    /// As the provider names it: an IAM action (`ec2:RunInstances`) on AWS, a permission set
+    /// (`InstancesFullAccess`) on Scaleway.
+    pub permission: String,
+    pub status: ProviderPermissionStatus,
+    /// Provider message explaining a status other than granted.
+    pub detail: Option<String>,
+}
+
+/// Whether credentials allow everything runs need, from listing the catalog to releasing
+/// resources. Credentials are only registered when accepted with no permission missing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ProviderPermissionReport {
+    /// `false` when the provider refused the credentials outright in a zone, or could not be
+    /// reached there.
+    pub accepted: bool,
+    /// Why the credentials were not accepted, one line per zone refused.
+    pub error: Option<String>,
+    /// The zones the credentials were refused in, or the provider could not be reached in.
+    #[serde(default)]
+    pub rejected_zones: Vec<String>,
+    /// Over every zone checked: a permission missing in one zone is missing.
+    pub permissions: Vec<ProviderPermission>,
+}
+
+impl ProviderPermissionReport {
+    /// Permissions missing, the credentials can be registered when accepted and this is empty.
+    pub fn missing(&self) -> Vec<&str> {
+        self.permissions
+            .iter()
+            .filter(|permission| permission.status == ProviderPermissionStatus::Missing)
+            .map(|permission| permission.permission.as_str())
+            .collect()
+    }
+}
+
+/// Why an Admin closes a release by hand.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ReleaseByHandRequest {
+    /// Kept with the spawn: what was done, by whom outside Cadence.CI. 1 to 1000 characters.
+    pub note: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseByHandOutcome {
+    /// The provider confirmed everything gone: released as usual.
+    Released,
+    /// Moving forward (a server stopping): Cadence.CI goes on with it.
+    InProgress,
+    /// The provider rejected the credentials: closed without confirmation.
+    Closed,
+    /// Failed otherwise: nothing closed, Cadence.CI keeps trying.
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ReleaseByHandResponse {
+    pub outcome: ReleaseByHandOutcome,
+    /// What failed, for `failed`.
+    pub error: Option<String>,
 }

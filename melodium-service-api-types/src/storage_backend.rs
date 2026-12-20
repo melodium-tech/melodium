@@ -71,3 +71,25 @@ pub struct StorageBackend {
     #[serde(default)]
     pub failed_copies: u64,
 }
+
+/// An S3 region the API knows (#177), with the endpoint and region a storage backend there
+/// takes. Any other S3 service can still be given by hand.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct StorageRegion {
+    /// The provider offering the storage, named as for compute (Cellar is `clever_cloud`).
+    pub provider: super::Provider,
+    /// As `NewStorageBackendRequest::region` takes it.
+    pub region: String,
+    /// Where it is as the provider names it, or the offer's name when where isn't known.
+    pub name: String,
+    /// As `NewStorageBackendRequest::endpoint` takes it.
+    pub endpoint: String,
+    /// ISO 3166-1 alpha-2, none when not known.
+    pub country: Option<String>,
+    /// Where it is, to the city at best, none when not known (as for compute zones).
+    pub location: Option<super::ProviderLocation>,
+    pub eu: Option<bool>,
+    pub eea: Option<bool>,
+}
