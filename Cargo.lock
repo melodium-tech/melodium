@@ -4563,6 +4563,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "melodium-api-client"
+version = "0.11.2"
+dependencies = [
+ "melodium-api-types",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "melodium-api-types"
 version = "0.11.2"
 dependencies = [

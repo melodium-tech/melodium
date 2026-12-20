@@ -33,6 +33,7 @@ members = [
     "melodium-macro",
     "melodium-mcp",
     "melodium-repository",
+    "melodium-api-client",
     "melodium-api-types",
     "melodium-share",
     ]
@@ -68,6 +69,7 @@ default-members = [
     "melodium-loader",
     "melodium-macro",
     "melodium-repository",
+    "melodium-api-client",
     "melodium-api-types",
     "melodium-share",
     ]
