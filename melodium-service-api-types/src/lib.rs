@@ -110,8 +110,18 @@ pub use execution_run::{
 };
 pub use image_alias::{ImageAlias, ImageAliasBoot, ImageAliasList, ImageAliasRequest};
 pub use inventory::{
-    ComplianceFlag, ComplianceFlagKind, ComplianceFlagOrigin, SbomWanted, VulnerabilityPolicy,
-    VulnerabilityPolicyAction, VulnerabilitySeverity,
+    ComplianceDocument, ComplianceFlag, ComplianceFlagIncident, ComplianceFlagKind,
+    ComplianceFlagList, ComplianceFlagOrigin, CvssVersion, InventoryContainer, InventoryCoverage,
+    InventoryCvss, InventoryDataSource, InventoryEngine, InventoryEpss, InventoryEvidence,
+    InventoryExport, InventoryExportFormat, InventoryExportRequest, InventoryFinding,
+    InventoryFindingPage, InventoryFindingStatus, InventoryFindingsRequest, InventoryLink,
+    InventoryListing, InventoryListingStage, InventoryListingSubject, InventoryMachine,
+    InventoryMatch, InventoryPackageChange, InventoryPackageChangeKind, InventorySbom,
+    InventorySbomKind, InventorySbomSource, InventoryScan, InventorySearchRequest,
+    InventorySearchResult, InventoryVex, NewComplianceFlagRequest, RunInventory, SbomWanted,
+    VulnerabilityExport, VulnerabilityExportRun, VulnerabilityIncident, VulnerabilityPolicy,
+    VulnerabilityPolicyAction, VulnerabilityPolicyRequest, VulnerabilitySeverity,
+    VulnerabilitySource, VulnerabilitySourceList,
 };
 pub use limits::{OrganizationLimits, PlanCatalog, PlanCatalogEntry, PlanKind, PlanLimits};
 pub use melodium_api_types::*;
@@ -190,7 +200,9 @@ pub use user_role::{
     MemberRole, MemberRoleChange, UserRole, UserRoleOrganization, UserRoleOrganizationList,
 };
 pub use user_state::UserState;
-pub use vex::{VexJustification, VexStatement, VexStatus};
+pub use vex::{
+    NewVexStatementRequest, VexJustification, VexStatement, VexStatementList, VexStatus,
+};
 
 #[cfg(test)]
 mod unknown_values {
@@ -219,6 +231,14 @@ mod unknown_values {
         check(ProviderResourceKind::Unknown);
         check(ProviderCallOrigin::Unknown);
         check(ProviderPermissionStatus::Unknown);
+        check(InventoryListingStage::Unknown);
+        check(InventoryListingSubject::Unknown);
+        check(InventoryPackageChangeKind::Unknown);
+        check(InventorySbomKind::Unknown);
+        check(InventorySbomSource::Unknown);
+        check(InventoryCoverage::Unknown);
+        check(InventoryFindingStatus::Unknown);
+        check(CvssVersion::Unknown);
         check(ExecutionClusterRemovalReason::Unknown);
         check(StorageBackendKind::Unknown);
         check(ProvenanceAlgorithm::Unknown);
