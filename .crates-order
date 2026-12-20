@@ -9,6 +9,7 @@ melodium-repository
 melodium-loader
 melodium-share
 melodium-api-types
+melodium-api-client
 melodium-distribution
 melodium-doc
 std-mel
