@@ -8,39 +8,13 @@ use async_channel::TrySendError;
 use async_compat::Compat;
 use core::sync::atomic::{AtomicBool, Ordering};
 use melodium_core::common::{descriptor::Version, executive::Log};
-use melodium_share::{Identifier, RawValue};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
-use uuid::Uuid;
+use std::collections::HashMap;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ReportingRequest {
-    pub run_id: Uuid,
-    pub group_id: Uuid,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Reporting {
-    pub run_id: Uuid,
-    pub group_id: Uuid,
-    pub dashboard: Option<String>,
-    pub logs: Option<PushSpecs>,
-    pub debug: Option<PushSpecs>,
-    pub program: Option<PushSpecs>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ReportingProgramDetails {
-    pub run_id: Uuid,
-    pub group_id: Uuid,
-    pub entrypoint: Identifier,
-    pub parameters: BTreeMap<String, RawValue>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ReportingChunks {
-    pub chunks: u128,
-}
+pub use melodium_api_types::{
+    ExecutionReporting as Reporting, ExecutionReportingChunks as ReportingChunks,
+    ExecutionReportingProgramDetails as ReportingProgramDetails,
+    ExecutionReportingPushSpecs as PushSpecs, ExecutionReportingRequest as ReportingRequest,
+};
 
 pub struct StatusReporting {
     pub launched: Option<
@@ -54,21 +28,6 @@ pub struct StatusReporting {
     pub ended: Option<
         Box<dyn FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>>,
     >,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[non_exhaustive]
-#[serde(rename_all = "snake_case")]
-pub enum PushSpecs {
-    PresignedPutS3 {
-        uri: String,
-        headers: HashMap<String, String>,
-    },
-    PresignedPostS3 {
-        uri: String,
-        fields: HashMap<String, String>,
-        path: String,
-    },
 }
 
 pub(crate) static REPORTS_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -85,47 +44,45 @@ pub async fn request_reporting(
     mode: ModeRequest,
     tags: Option<Vec<String>>,
 ) -> Result<(Reporting, StatusReporting), String> {
+    let api = std::sync::Arc::new(http::api(crate::API_URL.as_str(), api_token()).await?);
+
     if enable_status {
         use crate::API_TAGS;
 
         STATUS_ENABLED.store(true, Ordering::Relaxed);
         let mut all_tags = API_TAGS.as_ref().cloned().unwrap_or_default();
         all_tags.extend(tags.unwrap_or_default());
-        let response = http::post(
-            &format!(
-                "{api_url}/execution/run/start",
-                api_url = crate::API_URL.as_str()
-            ),
-            &authorization(),
-            serde_json::to_string(&Request {
-                config: None,
-                id: Some(request.run_id),
-                organization_id: None,
-                edition: None,
-                version: version.to_string(),
-                mode,
-                max_duration: None,
-                memory: None,
-                cpu: None,
-                storage: None,
-                arch: None,
-                system: Default::default(),
-                gpu: None,
-                volumes: vec![],
-                containers: vec![],
-                service_containers: vec![],
-                tags: all_tags,
-                group_id: Some(request.group_id),
-                parent_id: None,
-                local_exec: true,
-                source: None,
-            })
-            .unwrap(),
-        )
-        .await?;
-        // A run already started is fine.
-        if response.status != 200 && response.status != 409 {
-            return Err(response.error());
+        let started = Compat::new(api.execution_run_start(&Request {
+            config: None,
+            id: Some(request.run_id),
+            organization_id: None,
+            edition: None,
+            version: version.to_string(),
+            mode,
+            max_duration: None,
+            memory: None,
+            cpu: None,
+            storage: None,
+            arch: None,
+            system: Default::default(),
+            gpu: None,
+            volumes: vec![],
+            containers: vec![],
+            service_containers: vec![],
+            tags: all_tags,
+            group_id: Some(request.group_id),
+            parent_id: None,
+            local_exec: true,
+            source: None,
+            cache_scope: None,
+        }))
+        .await;
+        match started {
+            Ok(_) => {}
+            // A run already started is fine.
+            Err(melodium_api_client::ApiError::HttpError { status, .. })
+                if status == reqwest::StatusCode::CONFLICT => {}
+            Err(error) => return Err(http::describe(error)),
         }
     }
 
@@ -139,20 +96,9 @@ pub async fn request_reporting(
     };
     if enable_reports {
         REPORTS_ENABLED.store(true, Ordering::Relaxed);
-        let response = http::post(
-            &format!(
-                "{api_url}/execution/report/request",
-                api_url = crate::API_URL.as_str()
-            ),
-            &authorization(),
-            serde_json::to_string(&request).unwrap(),
-        )
-        .await?;
-        if response.status == 200 {
-            reporting = response.json::<Reporting>()?;
-        } else {
-            return Err(response.error());
-        }
+        reporting = Compat::new(api.execution_report_request(&request))
+            .await
+            .map_err(http::describe)?;
     }
 
     let mut status_reporting = StatusReporting {
@@ -161,43 +107,28 @@ pub async fn request_reporting(
     };
     if enable_status {
         let run_id = request.run_id.clone();
+        let launched_api = api.clone();
         status_reporting.launched = Some(Box::new(move |result| {
             Box::pin(async move {
-                let _ = http::post(
-                    &format!(
-                        "{api_url}/execution/run/launched",
-                        api_url = crate::API_URL.as_str()
-                    ),
-                    &authorization(),
-                    serde_json::to_string(&match result {
-                        Ok(_) => LocalLaunched {
-                            run_id,
-                            response: DistributionResponse::Started(None),
-                        },
-                        Err(err) => LocalLaunched {
-                            run_id,
-                            response: DistributionResponse::Error(vec![err]),
-                        },
-                    })
-                    .unwrap(),
-                )
+                let _ = Compat::new(launched_api.execution_run_launched(&match result {
+                    Ok(_) => LocalLaunched {
+                        run_id,
+                        response: DistributionResponse::Started(None),
+                    },
+                    Err(err) => LocalLaunched {
+                        run_id,
+                        response: DistributionResponse::Error(vec![err]),
+                    },
+                }))
                 .await;
             })
         }));
         status_reporting.ended = Some(Box::new(move || {
             Box::pin(async move {
-                let _ = http::post(
-                    &format!(
-                        "{api_url}/execution/run/ended",
-                        api_url = crate::API_URL.as_str()
-                    ),
-                    &authorization(),
-                    serde_json::to_string(&LocalEnd {
-                        run_id,
-                        result: crate::api::DistributionResult::Success(None),
-                    })
-                    .unwrap(),
-                )
+                let _ = Compat::new(api.execution_run_ended(&LocalEnd {
+                    run_id,
+                    result: crate::api::DistributionResult::Success(None),
+                }))
                 .await;
             })
         }));
@@ -462,27 +393,28 @@ pub async fn report_program(specs: Option<PushSpecs>, program: melodium_share::P
 
 #[cfg(feature = "real")]
 async fn report_program_details(program: &melodium_share::ProgramDump) -> Result<(), String> {
-    let response = http::post(
-        &format!(
-            "{api_url}/execution/report/run/{run_id}/program/details",
-            api_url = crate::API_URL.as_str(),
-            run_id = melodium_engine::execution_run_id(),
-        ),
-        &authorization(),
-        serde_json::to_string(&ReportingProgramDetails {
+    let api = http::api(crate::API_URL.as_str(), api_token()).await?;
+    Compat::new(api.execution_report_run_program_details(
+        melodium_engine::execution_run_id(),
+        &ReportingProgramDetails {
             run_id: melodium_engine::execution_run_id().clone(),
             group_id: melodium_engine::execution_group_id().clone(),
             entrypoint: program.entrypoint.clone(),
             parameters: program.parameters.clone(),
-        })
-        .unwrap(),
-    )
-    .await?;
-    if response.status == 200 {
-        Ok(())
-    } else {
-        Err(response.error())
-    }
+        },
+    ))
+    .await
+    .map(|_| ())
+    .map_err(http::describe)
+}
+
+/// The token of the API, from `MELODIUM_API_TOKEN`: empty when there is none, the API refusing it.
+#[cfg(feature = "real")]
+fn api_token() -> &'static str {
+    crate::API_TOKEN
+        .as_ref()
+        .map(|token| token.as_str())
+        .unwrap_or("")
 }
 
 /// Authorization to the API, from `MELODIUM_API_TOKEN`.

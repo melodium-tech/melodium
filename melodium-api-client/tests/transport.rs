@@ -243,3 +243,25 @@ async fn an_artifact_manifest_is_read_with_or_without_a_token() {
     assert_eq!(seen[0].authorization, None);
     assert_eq!(seen[1].authorization.as_deref(), Some("Bearer t"));
 }
+
+#[tokio::test]
+async fn the_access_of_a_run_is_nothing_until_the_machine_is_ready() {
+    let (address, _) = stand_in(202, "text/plain", "Retry request later.");
+    let api = client(&address);
+    api.set_token("t").await.unwrap();
+    assert!(api
+        .execution_run_access(&Uuid::new_v4())
+        .await
+        .unwrap()
+        .is_none());
+
+    let (address, _) = stand_in(200, "application/json", r#"{"error":["no machine"]}"#);
+    let api = client(&address);
+    api.set_token("t").await.unwrap();
+    match api.execution_run_access(&Uuid::new_v4()).await.unwrap() {
+        Some(ExecutionRunDistributionResponse::Error(errors)) => {
+            assert_eq!(errors, vec!["no machine".to_string()])
+        }
+        other => panic!("{other:?}"),
+    }
+}

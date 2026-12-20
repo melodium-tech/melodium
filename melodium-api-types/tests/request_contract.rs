@@ -1,7 +1,7 @@
 //! The full request Mélodium sends to start a run, as `work-mel` writes it.
 //!
-//! `fixtures/request.json` is a copy of `libs/work-mel/tests/fixtures/request.json`, so the types
-//! of this crate and the ones of `work-mel` cannot drift apart unnoticed.
+//! `fixtures/request.json` is also the one of the tests of `ExecutionRunRequest` in
+//! api.melodium.tech, so the two cannot drift apart unnoticed.
 
 use melodium_api_types::{
     Arch, ExecutionRunModeRequest, ExecutionRunRequest, Gpu, Os, OsFamily, System, SystemRequest,

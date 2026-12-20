@@ -16,3 +16,47 @@ pub struct Gpu {
     /// Minimum memory of each GPU, in megabytes.
     pub memory: Option<u32>,
 }
+
+impl std::fmt::Display for Gpu {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.count)?;
+        if let Some(vendor) = &self.vendor {
+            write!(f, " {vendor}")?;
+        }
+        if let Some(model) = &self.model {
+            write!(f, " {model}")?;
+        }
+        write!(f, " {}", if self.count == 1 { "GPU" } else { "GPUs" })?;
+        if let Some(memory) = self.memory {
+            write!(f, " of at least {memory} MB")?;
+            if self.count != 1 {
+                write!(f, " each")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gpu_need_reads_as_a_sentence() {
+        let gpu = |count, vendor: Option<&str>, model: Option<&str>, memory| Gpu {
+            count,
+            vendor: vendor.map(str::to_string),
+            model: model.map(str::to_string),
+            memory,
+        };
+        assert_eq!(gpu(1, None, None, None).to_string(), "1 GPU");
+        assert_eq!(
+            gpu(2, Some("nvidia"), Some("L4"), Some(24000)).to_string(),
+            "2 nvidia L4 GPUs of at least 24000 MB each"
+        );
+        assert_eq!(
+            gpu(1, Some("amd"), None, Some(8000)).to_string(),
+            "1 amd GPU of at least 8000 MB"
+        );
+    }
+}

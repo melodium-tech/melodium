@@ -78,6 +78,20 @@ impl Core {
         Ok(self.answer(req).await?.json().await?)
     }
 
+    /// A GET that answers `202 Accepted` while what it gives is not ready yet: nothing then.
+    pub async fn get_auth_unless_accepted<T: DeserializeOwned>(
+        &self,
+        path: &str,
+    ) -> ApiResult<Option<T>> {
+        let req = self.authenticated(self.http_client.get(self.url(path)?))?;
+        let resp = self.answer(req).await?;
+        if resp.status() == reqwest::StatusCode::ACCEPTED {
+            Ok(None)
+        } else {
+            Ok(Some(resp.json().await?))
+        }
+    }
+
     pub async fn get_auth_query<T: DeserializeOwned, Q: Serialize>(
         &self,
         path: &str,
