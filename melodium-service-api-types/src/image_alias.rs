@@ -27,3 +27,24 @@ pub struct ImageAlias {
     pub set_by_user_id: Option<Uuid>,
     pub set_date: DateTime,
 }
+
+/// Sets what an alias names on a provider
+/// (`PUT /organizations/{id}/image-aliases/{alias}/{provider}`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ImageAliasRequest {
+    /// 1 to 1,024 bytes.
+    pub reference: String,
+    /// `cloud_init` when absent.
+    #[serde(default)]
+    pub boot: ImageAliasBoot,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct ImageAliasList {
+    /// By alias, then provider.
+    pub aliases: Vec<ImageAlias>,
+}

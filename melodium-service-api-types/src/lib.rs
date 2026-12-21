@@ -10,11 +10,13 @@ mod billing_period;
 mod cache_scope;
 mod common;
 mod distant;
+mod execution_cluster;
 mod execution_run;
 mod image_alias;
 mod inventory;
 mod limits;
 mod misc;
+mod money;
 mod open_source;
 mod organization;
 mod organization_artifact;
@@ -58,6 +60,13 @@ pub use codes_iso_4217::CurrencyCode;
 pub use codes_iso_639::part_1::LanguageCode;
 pub use common::{deserialize_lang, from_wire_name, serialize_lang, wire_name, ListRequest};
 pub use distant::Access;
+pub use execution_cluster::{
+    DetailedExecutionCluster, ExecutionClusterAuthenticationToken,
+    ExecutionClusterAuthenticationTokenList, ExecutionClusterList,
+    ExecutionClusterListOrganizationRequest, ExecutionClusterRemovalReason, ExecutionPool,
+    NewExecutionClusterAuthenticationToken, NewExecutionClusterAuthenticationTokenResponse,
+    SimpleExecutionCluster,
+};
 pub use execution_run::{
     ExecutionReportingChunksDownloadUrls, ExecutionReportingDownloadUrl, ExecutionRun,
     ExecutionRunAuthenticationToken, ExecutionRunAuthenticationTokenList, ExecutionRunContainer,
@@ -68,7 +77,7 @@ pub use execution_run::{
     PublicExecutionRunGroupList, PublicExecutionRunList, RunMachine, RunOutcome, RunProgram,
     RunSource,
 };
-pub use image_alias::{ImageAlias, ImageAliasBoot};
+pub use image_alias::{ImageAlias, ImageAliasBoot, ImageAliasList, ImageAliasRequest};
 pub use inventory::{
     ComplianceFlag, ComplianceFlagKind, ComplianceFlagOrigin, SbomWanted, VulnerabilityPolicy,
     VulnerabilityPolicyAction, VulnerabilitySeverity,
@@ -76,6 +85,7 @@ pub use inventory::{
 pub use limits::{PlanCatalog, PlanCatalogEntry, PlanKind, PlanLimits};
 pub use melodium_api_types::*;
 pub use misc::{DemoRegistration, FeedbackForm};
+pub use money::{CurrencyMismatch, Money};
 pub use open_source::{
     OpenSourceApplication, OpenSourceApplicationList, OpenSourceApplicationRequest,
     OpenSourceApplicationStatus,
@@ -92,8 +102,17 @@ pub use project_migration::{
 };
 pub use provenance::{ProvenanceAlgorithm, ProvenanceKey, ProvenanceKeyList};
 pub use provider::{
-    Provider, ProviderInstanceIdentifier, ProviderInstanceInfo, ProviderInstanceList,
-    ProviderNaming, PROVIDER_NAMINGS, RESERVED_PROVIDER_NAMINGS,
+    Provider, ProviderApiCall, ProviderApiCallList, ProviderApiCallListOrganizationRequest,
+    ProviderApiCallListRequest, ProviderAuthentication, ProviderAuthenticationCredentials,
+    ProviderAuthenticationDetails, ProviderAuthenticationList, ProviderAuthenticationRequest,
+    ProviderAuthenticationZonesRequest, ProviderCallOrigin, ProviderImageInfo, ProviderImageList,
+    ProviderInstanceIdentifier, ProviderInstanceInfo, ProviderInstanceList,
+    ProviderInstanceListOrganizationRequest, ProviderInstanceListRequest, ProviderInstanceTypeInfo,
+    ProviderInstanceTypeList, ProviderLocation, ProviderNames, ProviderNaming, ProviderPermission,
+    ProviderPermissionReport, ProviderPermissionStatus, ProviderResource, ProviderResourceKind,
+    ProviderResourceList, ProviderResourceListOrganizationRequest, ProviderResourceListRequest,
+    ProviderZone, ProviderZoneKind, ProviderZones, ProviderZonesRequest, ReleaseByHandOutcome,
+    ReleaseByHandRequest, ReleaseByHandResponse, PROVIDER_NAMINGS, RESERVED_PROVIDER_NAMINGS,
 };
 pub use registration::{
     AddressRegistration, GenericRegistration, NewUserRegistration, OrganizationRegistration,
@@ -102,12 +121,18 @@ pub use registration::{
 pub use render::RenderGrant;
 pub use secret::{Secret, SecretRule, SecretUsage};
 pub use spawn_policy::{
-    default_attempts, default_currencies, OfferSelector, PolicyIssue, PriceCurrency, Ranking,
-    RuleEffect, RunCondition, SpawnLimits, SpawnOfferBoot, SpawnPolicy, SpawnPolicyVersion,
-    SpawnPolicyVersionSaved, SpawnRule, UnknownPrice, WorkerPort,
+    default_attempts, default_currencies, NewSpawnPolicyVersion, OfferSelector, PolicyIssue,
+    PriceCurrency, Ranking, RuleEffect, RunCondition, SpawnDecision, SpawnDecisionDetail,
+    SpawnDecisionList, SpawnDecisionListRequest, SpawnDecisionOffer, SpawnDecisionOutcome,
+    SpawnLimits, SpawnOfferBoot, SpawnPolicy, SpawnPolicyActivation, SpawnPolicyReplay,
+    SpawnPolicyReplayRequest, SpawnPolicyState, SpawnPolicyTestOffer, SpawnPolicyTestRemoval,
+    SpawnPolicyTestRequest, SpawnPolicyTestResult, SpawnPolicyVersion, SpawnPolicyVersionSaved,
+    SpawnReplayChoice, SpawnReplayCost, SpawnReplayDecision, SpawnReplayExclusion,
+    SpawnReplayExclusions, SpawnReplayRemoval, SpawnReplayTotal, SpawnRule, UnknownPrice,
+    WorkerPort,
 };
 pub use storage_backend::{
-    StorageBackend, StorageBackendKind, StorageBackendRole, StorageBackendStatus,
+    StorageBackend, StorageBackendKind, StorageBackendRole, StorageBackendStatus, StorageRegion,
 };
 pub use subscription::{Subscription, SubscriptionList};
 pub use token_disclosure::{
@@ -145,6 +170,10 @@ mod unknown_values {
         check(UserState::Unknown);
         check(TokenDisclosureKind::Unknown);
         check(Provider::Unknown);
+        check(ProviderResourceKind::Unknown);
+        check(ProviderCallOrigin::Unknown);
+        check(ProviderPermissionStatus::Unknown);
+        check(ExecutionClusterRemovalReason::Unknown);
         check(StorageBackendKind::Unknown);
         check(ProvenanceAlgorithm::Unknown);
     }
