@@ -3,6 +3,7 @@
 mod accounts;
 mod compute;
 mod runs;
+mod storage;
 
 use core::ops::Deref;
 
