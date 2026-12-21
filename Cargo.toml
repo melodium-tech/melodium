@@ -35,6 +35,8 @@ members = [
     "melodium-repository",
     "melodium-api-client",
     "melodium-api-types",
+    "melodium-service-api-client",
+    "melodium-service-api-types",
     "melodium-share",
     ]
 default-members = [
@@ -71,6 +73,8 @@ default-members = [
     "melodium-repository",
     "melodium-api-client",
     "melodium-api-types",
+    "melodium-service-api-client",
+    "melodium-service-api-types",
     "melodium-share",
     ]
 exclude = [

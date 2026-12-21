@@ -10,6 +10,8 @@ melodium-loader
 melodium-share
 melodium-api-types
 melodium-api-client
+melodium-service-api-types
+melodium-service-api-client
 melodium-distribution
 melodium-doc
 std-mel

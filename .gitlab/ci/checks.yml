@@ -16,6 +16,9 @@ include:
     - cargo check --package melodium-api-types --locked
     - cargo check --package melodium-api-types --locked --features typescript
     - cargo check --package melodium-api-client --locked
+    - cargo check --package melodium-service-api-types --locked
+    - cargo check --package melodium-service-api-types --locked --features typescript
+    - cargo check --package melodium-service-api-client --locked
     - cargo check --package melodium-distribution --locked
     - cargo check --package melodium-doc --locked
     - cargo check --package melodium-engine --locked
