@@ -5099,6 +5099,7 @@ version = "0.11.2"
 dependencies = [
  "melodium-api-client",
  "melodium-service-api-types",
+ "serde",
  "serde_json",
  "tokio",
 ]
