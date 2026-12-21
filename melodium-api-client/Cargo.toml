@@ -1,0 +1,30 @@
+[package]
+name = "melodium-api-client"
+version = "0.11.2"
+authors = ["Quentin VIGNAUD <quentin.vignaud@melodium.tech>"]
+rust-version = "1.94"
+edition = "2021"
+license = "EUPL-1.2"
+homepage = "https://melodium.tech"
+repository = "https://gitlab.com/melodium/melodium"
+readme = "README.md"
+description = "HTTP client of the API of Cadence.CI, with the calls the Mélodium engine makes"
+keywords = ["dataflow","parallelization","scalability","async","signal"]
+categories = ["api-bindings", "web-programming::http-client"]
+
+[lib]
+name = "melodium_api_client"
+
+[dependencies]
+melodium-api-types = { path = "../melodium-api-types", version = "0.11.2" }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1.0", features = ["derive"] }
+url = "2"
+
+[dev-dependencies]
+serde_json = "1.0"
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--cfg", "docsrs"]
+default-target = "x86_64-unknown-linux-gnu"
