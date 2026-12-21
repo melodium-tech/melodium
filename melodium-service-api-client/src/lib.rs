@@ -5,6 +5,7 @@ mod billing;
 mod compute;
 mod runs;
 mod storage;
+mod supply;
 
 use core::ops::Deref;
 
