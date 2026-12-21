@@ -73,3 +73,107 @@ pub struct PlanCatalog {
     /// No plan first, then the plans in the order they are sold.
     pub plans: Vec<PlanCatalogEntry>,
 }
+
+/// An organization's limits and what it uses of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
+pub struct OrganizationLimits {
+    /// Its most generous active plan, `none` without any.
+    pub plan_kind: PlanKind,
+    pub max_secrets: u64,
+    /// The secrets the limit counts: run secrets, not removed ones, not the platform ones.
+    pub secrets: u64,
+    pub managed_storage_bytes: u64,
+    /// Bytes managed for it, as the check of its limit counts them: caches and artifacts wherever
+    /// they are kept, each object once and pending uploads included, and the reports of runs
+    /// ended a few minutes ago or more.
+    pub managed_used_bytes: u64,
+    pub bucket_storage_bytes: u64,
+    /// Bytes it keeps on the Cadence.CI bucket (pending uploads included).
+    pub bucket_used_bytes: u64,
+    pub max_own_storages: u64,
+    /// Storages of its own, not removed, whatever their role. An organization may have more than
+    /// its plan allows after a downgrade: they keep working, only a new one is refused.
+    pub own_storages: u64,
+    pub retention_days: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_are_snake_case_and_none_is_none() {
+        assert_eq!(
+            serde_json::to_string(&PlanKind::NoPlan).unwrap(),
+            r#""none""#
+        );
+        assert_eq!(
+            serde_json::to_string(&PlanKind::OpenSource).unwrap(),
+            r#""open_source""#
+        );
+        assert_eq!(
+            serde_json::to_string(&PlanKind::CleverCloud).unwrap(),
+            r#""clever_cloud""#
+        );
+        assert_eq!(
+            serde_json::from_str::<PlanKind>(r#""none""#).unwrap(),
+            PlanKind::NoPlan
+        );
+    }
+
+    #[test]
+    fn a_kind_from_a_newer_server_is_unknown() {
+        assert_eq!(
+            serde_json::from_str::<PlanKind>(r#""enterprise""#).unwrap(),
+            PlanKind::Unknown
+        );
+    }
+
+    #[test]
+    fn limits_wire_format() {
+        let limits: OrganizationLimits = serde_json::from_str(
+            r#"{"plan_kind":"pro","max_secrets":500,"secrets":3,
+                "managed_storage_bytes":20000000000000,"managed_used_bytes":2048,
+                "bucket_storage_bytes":100000000000,"bucket_used_bytes":1024,
+                "max_own_storages":15,"own_storages":2,"retention_days":3680}"#,
+        )
+        .unwrap();
+        assert_eq!(limits.plan_kind, PlanKind::Pro);
+        assert_eq!(limits.managed_storage_bytes, 20_000_000_000_000);
+        assert_eq!(limits.bucket_used_bytes, 1024);
+
+        let json = serde_json::to_value(&limits).unwrap();
+        assert_eq!(json["secrets"], 3);
+        assert_eq!(json["retention_days"], 3680);
+        assert_eq!(json["max_own_storages"], 15);
+    }
+
+    #[test]
+    fn catalog_wire_format() {
+        let catalog = PlanCatalog {
+            plans: vec![PlanCatalogEntry {
+                plan_kind: PlanKind::NoPlan,
+                limits: PlanLimits {
+                    max_secrets: 10,
+                    managed_storage_bytes: 100_000_000_000,
+                    bucket_storage_bytes: 10_000_000_000,
+                    max_own_storages: 1,
+                    retention_days: 120,
+                    metrics_retention_days: 30,
+                },
+            }],
+        };
+        let json = serde_json::to_value(&catalog).unwrap();
+        assert_eq!(json["plans"][0]["plan_kind"], "none");
+        assert_eq!(
+            json["plans"][0]["limits"]["bucket_storage_bytes"],
+            10_000_000_000u64
+        );
+        assert_eq!(
+            serde_json::from_value::<PlanCatalog>(json).unwrap(),
+            catalog
+        );
+    }
+}
