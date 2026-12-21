@@ -8948,6 +8948,8 @@ dependencies = [
  "k8s-openapi",
  "kube",
  "libc",
+ "melodium-api-client",
+ "melodium-api-types",
  "melodium-core",
  "melodium-engine",
  "melodium-macro",

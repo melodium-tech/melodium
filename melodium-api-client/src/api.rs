@@ -41,13 +41,14 @@ impl Api {
         self.core.post_auth("/execution/run/start", run).await
     }
 
-    /// How to reach the machine of a distributed run, once it is ready.
+    /// How to reach the machine of a distributed run. Nothing while the machine is not ready:
+    /// ask again later.
     pub async fn execution_run_access(
         &self,
         run_id: &Uuid,
-    ) -> ApiResult<ExecutionRunDistributionResponse> {
+    ) -> ApiResult<Option<ExecutionRunDistributionResponse>> {
         self.core
-            .get_auth(&format!("/execution/run/{run_id}/access"))
+            .get_auth_unless_accepted(&format!("/execution/run/{run_id}/access"))
             .await
     }
 

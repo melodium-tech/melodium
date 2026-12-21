@@ -282,7 +282,7 @@ impl DistantEngine {
                 };
 
                 Ok((
-                    api::DistributionResponse::Started(Some(access)),
+                    api::DistributionResponse::Started(Some(access.into())),
                     api_errors,
                     Some(Box::new(Box::pin(finish_notification))),
                 ))
@@ -604,6 +604,7 @@ pub async fn distant(
         parent_id: Some(melodium_engine::execution_run_id().clone()),
         tags: tags,
         local_exec: false,
+        cache_scope: None,
         source: source.map(|source| source.0.clone()),
     };
 
@@ -613,6 +614,7 @@ pub async fn distant(
                 let _ = errors.send_many_as(api_errors).await;
                 match distrib {
                     api::DistributionResponse::Started(Some(access_info)) => {
+                        let access_info = api::Access::from(access_info);
                         let _ = access
                             .send_one(Value::Data(Arc::new(Access::with_keys(
                                 access_info.addresses,

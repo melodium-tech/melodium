@@ -47,6 +47,52 @@ pub enum Arch {
     Unknown,
 }
 
+impl Arch {
+    /// Architecture of the machine this build runs on.
+    pub fn host() -> Arch {
+        let little = cfg!(target_endian = "little");
+        if cfg!(target_arch = "x86_64") {
+            Arch::Amd64
+        } else if cfg!(target_arch = "aarch64") {
+            Arch::Arm64
+        } else if cfg!(target_arch = "x86") {
+            Arch::I386
+        } else if cfg!(target_arch = "arm") {
+            Arch::Arm
+        } else if cfg!(target_arch = "riscv64") {
+            Arch::Riscv64
+        } else if cfg!(target_arch = "powerpc64") {
+            if little {
+                Arch::Ppc64le
+            } else {
+                Arch::Ppc64
+            }
+        } else if cfg!(target_arch = "s390x") {
+            Arch::S390x
+        } else if cfg!(target_arch = "loongarch64") {
+            Arch::Loong64
+        } else if cfg!(target_arch = "mips") {
+            if little {
+                Arch::Mipsle
+            } else {
+                Arch::Mips
+            }
+        } else if cfg!(target_arch = "mips64") {
+            if little {
+                Arch::Mips64le
+            } else {
+                Arch::Mips64
+            }
+        } else if cfg!(target_arch = "wasm32") {
+            Arch::Wasm32
+        } else if cfg!(target_arch = "wasm64") {
+            Arch::Wasm64
+        } else {
+            Arch::Unknown
+        }
+    }
+}
+
 impl std::fmt::Display for Arch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -73,6 +119,11 @@ impl std::fmt::Display for Arch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_host_is_known() {
+        assert_ne!(Arch::host(), Arch::Unknown);
+    }
 
     #[test]
     fn arch_rust_aliases() {

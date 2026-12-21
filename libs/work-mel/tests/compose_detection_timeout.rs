@@ -64,6 +64,7 @@ async fn detection_does_not_hang() {
         parent_id: None,
         local_exec: false,
         source: None,
+        cache_scope: None,
     };
 
     let result = smol::future::or(async { Ok(compose(request).await) }, async {

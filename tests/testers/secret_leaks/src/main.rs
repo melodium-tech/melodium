@@ -129,6 +129,10 @@ fn answer(
             r#"{},"dashboard":null,"logs":{{"presigned_post_s3":{{"uri":"{uploads}/storage","fields":{{}},"path":"logs"}}}},"debug":{{"presigned_post_s3":{{"uri":"{uploads}/storage","fields":{{}},"path":"debug"}}}},"program":{{"presigned_put_s3":{{"uri":"{uploads}/storage/program","headers":{{}}}}}}}}"#,
             body.trim().trim_end_matches('}')
         )
+    } else if target == "POST /execution/run/start" {
+        format!(r#"{{"ok":"{RUN_ID}"}}"#)
+    } else if target.starts_with("POST /execution/") {
+        r#"{"success":true}"#.to_string()
     } else {
         "{}".to_string()
     };

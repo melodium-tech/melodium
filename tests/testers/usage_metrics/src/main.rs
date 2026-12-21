@@ -48,8 +48,10 @@ fn answer(mut stream: TcpStream, requests: &Requests) -> std::io::Result<()> {
             r#"{},"dashboard":null,"logs":null,"debug":null,"program":null}}"#,
             body.trim().trim_end_matches('}')
         )
+    } else if target == "POST /execution/run/start" {
+        format!(r#"{{"ok":"{RUN_ID}"}}"#)
     } else {
-        "{}".to_string()
+        r#"{"success":true}"#.to_string()
     };
 
     requests.lock().unwrap().push((target, body));
