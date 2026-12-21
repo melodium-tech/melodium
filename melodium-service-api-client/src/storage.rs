@@ -2,6 +2,7 @@ use crate::Api;
 use melodium_api_client::ApiResult;
 use melodium_service_api_types::*;
 
+#[cfg_attr(feature = "web", melodium_api_web_macro::web_api(export = "Api"))]
 impl Api {
     pub async fn secrets(&self, organization_id: &Uuid) -> ApiResult<SecretList> {
         self.core()

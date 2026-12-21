@@ -9,3 +9,4 @@
 - Adding secrets, storage backends, caches and artifact tokens: secrets and their rules and accesses (values are written, never read back), the storage backends of an organization with their checks, caches and their scopes, and artifact tokens (#197).
 - Adding plans, billing, limits and consumption: plan suggestions and subscriptions, coupons, the limits of an organization, what runs, groups, programs and organizations consumed and cost, usage metrics, comparisons of programs, recommendations, and the charges of the Clever Cloud add-on (#198).
 - Adding inventory, vulnerabilities and VEX: the inventory of a run and its export and search, the findings of an SBOM, the vulnerability policy of an organization, VEX statements and their export, and compliance flags with their incidents (#199).
+- JavaScript face for browsers with the `web` feature: `web_exports!` exports the methods of the client and the ones of `melodium-api-client` it dereferences to (#200).

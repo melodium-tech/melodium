@@ -15,11 +15,28 @@ categories = ["api-bindings", "web-programming::http-client"]
 [lib]
 name = "melodium_api_client"
 
+[features]
+# JavaScript face of the client, for browsers (wasm32-unknown-unknown).
+web = [
+    "melodium-api-types/typescript",
+    "dep:melodium-api-web-macro",
+    "dep:wasm-bindgen",
+    "dep:js-sys",
+    "dep:wasm-bindgen-futures",
+    "dep:uuid",
+]
+
 [dependencies]
 melodium-api-types = { path = "../melodium-api-types", version = "0.11.2" }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1.0", features = ["derive"] }
 url = "2"
+melodium-api-web-macro = { path = "../melodium-api-web-macro", version = "0.11.2", optional = true }
+wasm-bindgen = { version = "0.2.95", optional = true }
+js-sys = { version = "0.3", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+# Randomness of uuid v4 (pulled by the engine through melodium-share) in a browser.
+uuid = { version = "1", features = ["js"], optional = true }
 
 [dev-dependencies]
 serde_json = "1.0"

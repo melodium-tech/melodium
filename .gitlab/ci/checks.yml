@@ -15,10 +15,13 @@ include:
     - cargo check --package melodium-share --locked
     - cargo check --package melodium-api-types --locked
     - cargo check --package melodium-api-types --locked --features typescript
+    - cargo check --package melodium-api-web-macro --locked
     - cargo check --package melodium-api-client --locked
+    - cargo check --package melodium-api-client --locked --features web
     - cargo check --package melodium-service-api-types --locked
     - cargo check --package melodium-service-api-types --locked --features typescript
     - cargo check --package melodium-service-api-client --locked
+    - cargo check --package melodium-service-api-client --locked --features web
     - cargo check --package melodium-distribution --locked
     - cargo check --package melodium-doc --locked
     - cargo check --package melodium-engine --locked
@@ -159,3 +162,5 @@ build:check:wasm32-unknown-unknown:
     - .builder:linux:wasm32-unknown-unknown
   script:
     - cargo check --package melodium --locked --no-default-features --features webassembly-edition
+    - cargo build --package melodium-api-client --locked --features web
+    - cargo build --package melodium-service-api-client --locked --features web

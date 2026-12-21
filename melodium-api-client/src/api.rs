@@ -10,6 +10,7 @@ pub struct Api {
     core: Core,
 }
 
+#[cfg_attr(feature = "web", melodium_api_web_macro::web_api(export = "Api"))]
 impl Api {
     pub fn new(http_client: HttpClient, base_url: &str) -> Self {
         Self {
