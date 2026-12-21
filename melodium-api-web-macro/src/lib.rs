@@ -300,11 +300,10 @@ fn wrapper(function: &syn::ImplItemFn) -> Result<TokenStream2, String> {
             -> ::core::result::Result<#declared_return, $crate::__web_runtime::ApiError>
         {
             #(#conversions)*
-            let converter = #converter;
             self.inner
                 .#name(#(#calls),*)
                 .await
-                .map(converter)
+                .map(#converter)
                 .map_err($crate::__web_runtime::ApiError::from)
         }
     })

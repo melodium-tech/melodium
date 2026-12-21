@@ -5,6 +5,9 @@ pub mod core;
 mod error;
 #[cfg(feature = "web")]
 pub mod web;
+#[cfg(all(test, feature = "web"))]
+#[path = "shapes_test/shapes.rs"]
+mod shapes;
 
 pub use api::Api;
 pub use error::{ApiError, ApiResult};
