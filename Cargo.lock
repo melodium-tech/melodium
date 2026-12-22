@@ -4924,12 +4924,17 @@ dependencies = [
 name = "melodium-api-client"
 version = "0.11.2"
 dependencies = [
+ "js-sys",
  "melodium-api-types",
+ "melodium-api-web-macro",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "url",
+ "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -4943,6 +4948,15 @@ dependencies = [
  "tsify-next",
  "uuid",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "melodium-api-web-macro"
+version = "0.11.2"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5122,6 +5136,7 @@ name = "melodium-service-api-client"
 version = "0.11.2"
 dependencies = [
  "melodium-api-client",
+ "melodium-api-web-macro",
  "melodium-service-api-types",
  "serde",
  "serde_json",

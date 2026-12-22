@@ -15,7 +15,16 @@ categories = ["api-bindings", "web-programming::http-client"]
 [lib]
 name = "melodium_service_api_client"
 
+[features]
+# JavaScript face of the client, for browsers (wasm32-unknown-unknown).
+web = [
+    "melodium-api-client/web",
+    "melodium-service-api-types/typescript",
+    "dep:melodium-api-web-macro",
+]
+
 [dependencies]
+melodium-api-web-macro = { path = "../melodium-api-web-macro", version = "0.11.2", optional = true }
 melodium-api-client = { path = "../melodium-api-client", version = "0.11.2" }
 melodium-service-api-types = { path = "../melodium-service-api-types", version = "0.11.2" }
 serde = { version = "1.0", features = ["derive"] }

@@ -9,6 +9,7 @@ melodium-repository
 melodium-loader
 melodium-share
 melodium-api-types
+melodium-api-web-macro
 melodium-api-client
 melodium-service-api-types
 melodium-service-api-client
