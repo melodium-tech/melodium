@@ -1,10 +1,10 @@
 //! What the JavaScript face of the clients is made of, with the `web` feature.
 //!
-//! A crate defining the JavaScript class of an API defines it with [`web_class!`] around the client
-//! it owns, then gets the methods of every layer below with the `web_exports!` of the client crate.
-//! The crate defining the class needs `wasm-bindgen` as a direct dependency, as the code that
-//! `#[wasm_bindgen]` generates names it. The rest of what the macros generate reaches `js-sys` and
-//! the clients through this module.
+//! A crate defining the JavaScript class of an API defines it with
+//! [`web_class!`](crate::web_class!) around the client it owns, then gets the methods of every
+//! layer below with the `web_exports!` of the client crate. The crate defining the class needs
+//! `wasm-bindgen` as a direct dependency, as the code that `#[wasm_bindgen]` generates names it.
+//! The rest of what the macros generate reaches `js-sys` and the clients through this module.
 
 use crate::types::Uuid;
 use wasm_bindgen::prelude::*;

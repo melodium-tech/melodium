@@ -6,7 +6,8 @@
 //! (the file stem), that takes `($target:ty, $js_class:literal)` and expands to a
 //! `#[wasm_bindgen(js_class = ..)] impl $target` with one wrapper per method. The wrappers forward
 //! to `self.inner.<method>(..)`, so that the class may hold a client that dereferences to the one
-//! the methods belong to.
+//! the methods belong to. Each wrapper carries the doc comments of its method, which `wasm-bindgen`
+//! writes in the `.d.ts`.
 //!
 //! The macro needs the crate using it to have, at its root, `__web_runtime`, the `web` module of
 //! `melodium-api-client`, and `types`, the types of the client.
@@ -294,7 +295,13 @@ fn wrapper(function: &syn::ImplItemFn) -> Result<TokenStream2, String> {
         attributes,
         converter,
     } = mapped;
+    // The doc comments of the method, for the `.d.ts` and whatever reads the wrappers.
+    let docs = function
+        .attrs
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("doc"));
     Ok(quote! {
+        #(#docs)*
         #attributes
         pub async fn #name(&self, #(#declared),*)
             -> ::core::result::Result<#declared_return, $crate::__web_runtime::ApiError>
