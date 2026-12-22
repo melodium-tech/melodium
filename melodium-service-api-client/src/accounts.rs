@@ -79,10 +79,6 @@ impl Api {
             AuthenticationResponse::Accepted {
                 token,
                 expiration: _,
-            }
-            | AuthenticationResponse::AcceptedOnce {
-                token,
-                expiration: _,
             } => self.set_token(token).await?,
             AuthenticationResponse::NeedsRegistration => {}
             AuthenticationResponse::NeedsSecondFactor { token: _ } => {}
@@ -347,10 +343,6 @@ impl Api {
 
         match &authentication {
             AuthenticationResponse::Accepted {
-                token,
-                expiration: _,
-            }
-            | AuthenticationResponse::AcceptedOnce {
                 token,
                 expiration: _,
             } => self.set_token(token).await?,

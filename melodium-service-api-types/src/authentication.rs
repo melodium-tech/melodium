@@ -39,13 +39,6 @@ pub enum AuthenticationResponse {
         /// When the session ends unless revoked before.
         expiration: DateTime,
     },
-    /// A session for one use. The API does not send it at present.
-    AcceptedOnce {
-        /// The session token, given this once.
-        token: String,
-        /// When the session ends.
-        expiration: DateTime,
-    },
     /// The code is valid for an address without an account: register with it (`register`).
     NeedsRegistration,
     /// The user has a second factor: `POST /auth/mfa/login` with this token and a code, within 5
