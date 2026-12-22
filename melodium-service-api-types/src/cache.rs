@@ -1,11 +1,14 @@
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 
+/// A cache of an organization: a directory runs save under a name, each save a new version.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct Cache {
+    /// The id of the cache.
     pub id: Uuid,
+    /// Its name, as runs ask for it.
     pub name: String,
     /// Its cache scope, none for the organization's default one.
     pub scope_id: Option<Uuid>,
@@ -15,16 +18,21 @@ pub struct Cache {
     pub versions: u64,
     /// Of the current version, as `sha256`, `writer_run_id` and `last_access_date`.
     pub size: u64,
+    /// The SHA-256 of the current version, absent before a first one is complete.
     pub sha256: Option<String>,
     /// Written by a public run: only public runs read it.
     pub public: bool,
     /// False until a first version is completed.
     pub complete: bool,
+    /// The run that wrote the current version, absent before one is complete.
     pub writer_run_id: Option<Uuid>,
+    /// When it was created.
     pub created_date: DateTime,
+    /// When it was last saved or restored.
     pub last_access_date: DateTime,
 }
 
+/// The caches of an organization (`caches`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -52,10 +60,13 @@ pub struct CacheRestore {
     pub version: Option<Uuid>,
     /// The cache scope the restored cache came from, none for the organization's default one.
     pub scope_id: Option<Uuid>,
+    /// The SHA-256 of the version restored, absent for a miss.
     pub sha256: Option<String>,
+    /// When it was asked.
     pub restore_date: DateTime,
 }
 
+/// The cache restores of a run (`run_cache_restores`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]

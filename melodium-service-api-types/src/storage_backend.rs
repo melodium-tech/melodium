@@ -1,6 +1,7 @@
 use crate::{DateTime, HttpMethod, Uuid};
 use serde::{Deserialize, Serialize};
 
+/// What an organization's storage of its own receives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -14,12 +15,15 @@ pub enum StorageBackendRole {
     Unused,
 }
 
+/// How a storage of its own answered its last check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 pub enum StorageBackendStatus {
+    /// Not checked yet.
     Unchecked,
+    /// Its last check passed.
     Active,
     /// Its last check failed: nothing goes to it, nor to Cadence.CI storage instead.
     Failing,
@@ -32,6 +36,7 @@ pub enum StorageBackendStatus {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum StorageBackendKind {
+    /// S3-compatible storage.
     #[serde(rename = "s3")]
     S3,
     /// A value this version of the types doesn't know.
@@ -39,30 +44,46 @@ pub enum StorageBackendKind {
     Unknown,
 }
 
+/// A bucket where an organization keeps its caches and artifacts, without its credentials.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackend {
+    /// The id of the storage.
     pub id: Uuid,
     /// None for the bucket managed by Cadence.CI.
     pub organization_id: Option<Uuid>,
+    /// Its name.
     pub name: String,
+    /// What kind of storage it is.
     pub kind: StorageBackendKind,
+    /// The address of the storage service.
     pub endpoint: String,
+    /// The region of the bucket.
     pub region: String,
+    /// The bucket.
     pub bucket: String,
+    /// Prepended to every key, empty for none.
     pub path_prefix: String,
+    /// Whether URLs put the bucket in the path rather than the host.
     pub path_style: bool,
+    /// Whether the API sets its CORS rule on the bucket.
     pub manage_cors: bool,
+    /// What it receives.
     pub role: StorageBackendRole,
+    /// How it answered its last check.
     pub status: StorageBackendStatus,
+    /// When it was last checked, absent until then.
     pub last_check_date: Option<DateTime>,
+    /// What its last check failed on, absent when it passed.
     pub last_error: Option<String>,
     /// Whether the bucket locks what is kept there (Object Lock), so compliance records on it
     /// (evidence artifacts) can't be deleted before their time. None until checked.
     #[serde(default)]
     pub object_lock: Option<bool>,
+    /// When it was registered.
     pub added_date: DateTime,
+    /// When it was removed, absent while it is not.
     pub removed_date: Option<DateTime>,
     /// Copies of artifacts still to make on it.
     #[serde(default)]
@@ -78,10 +99,15 @@ pub struct StorageBackend {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackendOnlyCopy {
+    /// The artifact.
     pub artifact_id: Uuid,
+    /// Its run.
     pub run_id: Uuid,
+    /// Its name.
     pub name: String,
+    /// Whether it is locked.
     pub locked: bool,
+    /// When it expires, absent when it never does.
     pub expire_date: Option<DateTime>,
 }
 
@@ -91,10 +117,15 @@ pub struct StorageBackendOnlyCopy {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackendCorsRule {
+    /// The id of the rule.
     pub id: String,
+    /// The origins it allows.
     pub allowed_origins: Vec<String>,
+    /// The methods it allows.
     pub allowed_methods: Vec<HttpMethod>,
+    /// The headers it exposes to the browser.
     pub expose_headers: Vec<String>,
+    /// How long browsers may cache it, in seconds.
     pub max_age_seconds: u32,
 }
 
@@ -104,16 +135,20 @@ pub struct StorageBackendCorsRule {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackendCorsRules {
+    /// The rules.
     pub rules: Vec<StorageBackendCorsRule>,
 }
 
+/// Artifacts of which a storage holds the only copy (`storage_backend_only_copies`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackendOnlyCopyList {
+    /// The artifacts.
     pub artifacts: Vec<StorageBackendOnlyCopy>,
 }
 
+/// The storages of its own an organization registered (`storage_backends`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -140,7 +175,9 @@ pub struct StorageRegion {
     pub country: Option<String>,
     /// Where it is, to the city at best, none when not known (as for compute zones).
     pub location: Option<super::ProviderLocation>,
+    /// Whether it is in the European Union, absent when not known.
     pub eu: Option<bool>,
+    /// Whether it is in the European Economic Area or Switzerland, absent when not known.
     pub eea: Option<bool>,
 }
 
@@ -149,7 +186,9 @@ pub struct StorageRegion {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageCredentials {
+    /// The access key.
     pub access_key: String,
+    /// Its secret key, never given back.
     pub secret_key: String,
 }
 
@@ -161,14 +200,18 @@ impl std::fmt::Debug for StorageCredentials {
     }
 }
 
+/// A bucket to check or register, for `storage_backend_check_new` and `storage_backend_register`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct NewStorageBackendRequest {
+    /// A name to recognize it.
     pub name: String,
     /// `https://...`; plain `http` only for a local address.
     pub endpoint: String,
+    /// The region of the bucket.
     pub region: String,
+    /// The bucket.
     pub bucket: String,
     /// Prepended to every key, `/`-separated, empty for none, to share a bucket.
     #[serde(default)]
@@ -184,17 +227,22 @@ pub struct NewStorageBackendRequest {
     /// makes the previous one `unused`.
     #[serde(default)]
     pub role: Option<StorageBackendRole>,
+    /// The keys of the bucket.
     pub credentials: StorageCredentials,
 }
 
+/// What to change in a storage, for `storage_backend_update`. What is absent stays as it is.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackendUpdateRequest {
+    /// A new name.
     #[serde(default)]
     pub name: Option<String>,
+    /// A new role; a new primary makes the previous one `unused`.
     #[serde(default)]
     pub role: Option<StorageBackendRole>,
+    /// Whether the API sets its CORS rule on the bucket.
     #[serde(default)]
     pub manage_cors: Option<bool>,
     /// Checked before they replace the current ones.
@@ -202,11 +250,14 @@ pub struct StorageBackendUpdateRequest {
     pub credentials: Option<StorageCredentials>,
 }
 
+/// One step of the check of a bucket.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackendCheckStep {
+    /// What the step does.
     pub name: String,
+    /// Whether it passed.
     pub ok: bool,
     /// What storage answered, when it failed.
     pub detail: Option<String>,
@@ -214,12 +265,14 @@ pub struct StorageBackendCheckStep {
     pub permission: Option<String>,
 }
 
+/// The report of the check of a bucket, step by step.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct StorageBackendCheck {
     /// Every step passed: caches and artifacts can use the backend.
     pub ok: bool,
+    /// The steps, in order.
     pub steps: Vec<StorageBackendCheckStep>,
     /// What does not stop caches and artifacts but breaks something else, such as CORS for renders
     /// and downloads built in the browser.
