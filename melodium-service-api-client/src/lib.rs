@@ -28,6 +28,11 @@ impl Deref for Api {
 }
 
 impl Api {
+    /// Makes a client of the API at `base_url`, without a token.
+    ///
+    /// The address of the API is `https://api.melodium.tech/0.1`. Calls that need a token fail with
+    /// [`ApiError::NotAuthenticated`] until
+    /// [`Api::set_token`](melodium_api_client::Api::set_token) gives one.
     pub fn new(http_client: HttpClient, base_url: &str) -> Self {
         Self {
             base: melodium_api_client::Api::new(http_client, base_url),
