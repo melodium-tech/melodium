@@ -2,14 +2,18 @@ use codes_iso_639::part_1::LanguageCode;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::str::FromStr;
 
+/// A page of a listing. Each method says its order, its default page size and its largest.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ListRequest {
+    /// How many entries to skip, none when absent.
     pub offset: Option<u32>,
+    /// How many entries to give at most, the method's default when absent.
     pub limit: Option<u32>,
 }
 
+/// Writes a language as its ISO 639-1 code, for `#[serde(serialize_with)]`.
 pub fn serialize_lang<S>(v: &LanguageCode, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
@@ -17,6 +21,7 @@ where
     serializer.serialize_str(v.code())
 }
 
+/// Reads a language from its ISO 639-1 code, for `#[serde(deserialize_with)]`.
 pub fn deserialize_lang<'de, D>(deserializer: D) -> Result<LanguageCode, D::Error>
 where
     D: Deserializer<'de>,
