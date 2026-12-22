@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 pub struct SpawnPolicy {
     /// Document version, 1. A later version is a new shape, never a silent change.
     pub version: u32,
+    /// How the offers left are ordered; `cheapest` when absent.
     #[serde(default)]
     pub ranking: Ranking,
     /// Order between currencies for `cheapest`: prices are never converted.
@@ -29,10 +30,12 @@ pub struct SpawnPolicy {
     pub worker_port: WorkerPort,
 }
 
+/// The currencies of `cheapest` when a policy gives none: euros, then dollars.
 pub fn default_currencies() -> Vec<PriceCurrency> {
     vec![PriceCurrency::Eur, PriceCurrency::Usd]
 }
 
+/// Offers tried when a policy says nothing: 3.
 pub fn default_attempts() -> u8 {
     3
 }
@@ -65,21 +68,26 @@ pub enum Ranking {
     Smallest,
 }
 
+/// A currency that prices of offers are in, as policies name it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub enum PriceCurrency {
+    /// Euros (`EUR`).
     #[serde(rename = "EUR")]
     Eur,
+    /// US dollars (`USD`).
     #[serde(rename = "USD")]
     Usd,
 }
 
+/// How many machines may be alive at once, in all and per credential and zone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(deny_unknown_fields)]
 pub struct SpawnLimits {
+    /// Over every credential, no limit when absent.
     #[serde(default)]
     pub total: Option<u32>,
     /// By credential, over all its zones.
@@ -91,6 +99,7 @@ pub struct SpawnLimits {
     pub per_zone: BTreeMap<Uuid, BTreeMap<String, u32>>,
 }
 
+/// A rule of a spawn policy: the runs it applies to, and what it does to their offers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -123,6 +132,7 @@ pub struct RunCondition {
     pub public: Option<bool>,
 }
 
+/// What a rule does to the offers of the runs it applies to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -144,8 +154,10 @@ pub enum RuleEffect {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(deny_unknown_fields)]
 pub struct OfferSelector {
+    /// Offers of these providers.
     #[serde(default)]
     pub providers: Vec<Provider>,
+    /// Offers of these provider credentials, by id.
     #[serde(default)]
     pub credentials: Vec<Uuid>,
     /// Patterns: letters, digits, `.`, `_`, `-` and at most one `*`.
@@ -165,17 +177,22 @@ pub struct OfferSelector {
     /// inbound SSH.
     #[serde(default)]
     pub boot_methods: Vec<SpawnOfferBoot>,
+    /// Offers with dedicated CPUs (true) or shared ones (false).
     #[serde(default)]
     pub dedicated_cpu: Option<bool>,
+    /// Offers with local storage (true) or without (false).
     #[serde(default)]
     pub local_storage: Option<bool>,
+    /// Offers with at most this many virtual CPUs.
     #[serde(default)]
     pub max_vcpu: Option<u32>,
+    /// Offers with at most this memory, in megabytes.
     #[serde(default)]
     pub max_memory_mb: Option<u64>,
     /// A cap per currency, compared in the offer's own currency.
     #[serde(default)]
     pub max_hourly_price: BTreeMap<PriceCurrency, f64>,
+    /// How `max_hourly_price` treats an offer it cannot compare; `no_match` when absent.
     #[serde(default)]
     pub unknown_price: UnknownPrice,
 }
@@ -194,8 +211,10 @@ impl OfferSelector {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 pub enum UnknownPrice {
+    /// The offer does not match.
     #[default]
     NoMatch,
+    /// The offer matches.
     Match,
 }
 
@@ -208,6 +227,7 @@ pub struct PolicyIssue {
     pub rule: Option<String>,
     /// Path of the field, such as `effect.only.countries`.
     pub field: String,
+    /// What the issue is.
     pub message: String,
 }
 
@@ -216,10 +236,15 @@ pub struct PolicyIssue {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnPolicyVersion {
+    /// The id of the version.
     pub id: Uuid,
+    /// Its number in the organization, from 1.
     pub number: u32,
+    /// The policy, as written.
     pub document: SpawnPolicy,
+    /// The Admin who wrote it, absent once their account is removed.
     pub created_by_user_id: Option<Uuid>,
+    /// When it was written.
     pub created_date: DateTime,
 }
 
@@ -229,15 +254,20 @@ pub struct SpawnPolicyVersion {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnPolicyState {
+    /// The active version, absent when none applies.
     pub active: Option<SpawnPolicyVersion>,
+    /// The latest 50 versions, the latest first.
     pub versions: Vec<SpawnPolicyVersion>,
+    /// What the active version names that the credentials no longer offer.
     pub warnings: Vec<PolicyIssue>,
 }
 
+/// A version of a spawn policy to write, for `spawn_policy_version_create`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct NewSpawnPolicyVersion {
+    /// The policy, at most 64 KiB once serialized.
     pub document: SpawnPolicy,
 }
 
@@ -246,7 +276,9 @@ pub struct NewSpawnPolicyVersion {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnPolicyVersionSaved {
+    /// The version written.
     pub version: SpawnPolicyVersion,
+    /// What is worth knowing about it, which does not make it invalid.
     pub warnings: Vec<PolicyIssue>,
 }
 
@@ -255,6 +287,7 @@ pub struct SpawnPolicyVersionSaved {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnPolicyActivation {
+    /// The number of the version.
     pub number: u32,
 }
 
@@ -283,13 +316,21 @@ pub enum SpawnDecisionOutcome {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnDecisionOffer {
+    /// The provider.
     pub provider: Provider,
+    /// The provider credentials.
     pub credential_id: Uuid,
+    /// The zone.
     pub zone: String,
+    /// The machine type.
     pub instance_type: String,
+    /// The system image.
     pub image_id: String,
+    /// The CPU architecture.
     pub arch: Arch,
+    /// The hourly price, in units of `price_currency`, absent when the provider gives none.
     pub hourly_price: Option<f64>,
+    /// The currency of `hourly_price`, absent with it.
     pub price_currency: Option<PriceCurrency>,
 }
 
@@ -298,24 +339,34 @@ pub struct SpawnDecisionOffer {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnDecision {
+    /// The id of the decision.
     pub id: Uuid,
+    /// The run it was for.
     pub execution_run_id: Uuid,
+    /// Its number among the attempts of the run, from 1.
     pub attempt: u8,
     /// None when the organization had no active policy.
     pub policy_version_id: Option<Uuid>,
+    /// How it ended.
     pub outcome: SpawnDecisionOutcome,
+    /// The offer tried, absent when none was.
     pub chosen: Option<SpawnDecisionOffer>,
     /// Offers removed, per rule name, `limit:total`, `limit:credential` or `limit:zone`.
     pub removed: BTreeMap<String, u32>,
+    /// What the provider answered when the spawn failed, absent otherwise.
     pub spawn_error: Option<String>,
+    /// How long deciding took, in microseconds.
     pub evaluation_micros: u32,
+    /// When it was taken.
     pub created_date: DateTime,
 }
 
+/// Spawn decisions of an organization, latest first (`spawn_decisions`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnDecisionList {
+    /// The decisions.
     pub list: Vec<SpawnDecision>,
 }
 
@@ -325,10 +376,13 @@ pub struct SpawnDecisionList {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnDecisionDetail {
+    /// The decision.
     pub decision: SpawnDecision,
+    /// What it was taken on, as JSON text.
     pub input: String,
 }
 
+/// A page of spawn decisions, for `spawn_decisions`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -337,6 +391,7 @@ pub struct SpawnDecisionListRequest {
     pub before: Option<DateTime>,
     /// At most 100, 50 when absent.
     pub limit: Option<u32>,
+    /// Only the decisions of this run.
     pub execution_run_id: Option<Uuid>,
 }
 
@@ -346,8 +401,10 @@ pub struct SpawnDecisionListRequest {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnPolicyTestRequest {
+    /// The tags the run would hold.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Whether the run would be public.
     #[serde(default)]
     pub public: bool,
     /// A run of the organization that would start this one: its chain counts for the rules.
@@ -404,17 +461,29 @@ impl std::fmt::Display for SpawnOfferBoot {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnPolicyTestOffer {
+    /// The provider.
     pub provider: Provider,
+    /// The provider credentials.
     pub credential_id: Uuid,
+    /// The zone.
     pub zone: String,
+    /// The machine type.
     pub instance_type: String,
+    /// The system image.
     pub image_id: String,
+    /// The CPU architecture.
     pub arch: Arch,
+    /// How the machine would get its boot values.
     pub boot: SpawnOfferBoot,
+    /// Its virtual CPUs.
     pub vcpu: u32,
+    /// Its memory, in megabytes.
     pub memory_mb: u64,
+    /// Whether its CPUs are dedicated.
     pub dedicated_cpu: bool,
+    /// Whether it has local storage.
     pub local_storage: bool,
+    /// The hourly price, in units of `price_currency`, absent when the provider gives none.
     pub hourly_price: Option<f64>,
     /// None when the provider gives no price, or one in a currency policies don't know.
     pub price_currency: Option<PriceCurrency>,
@@ -426,7 +495,9 @@ pub struct SpawnPolicyTestOffer {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnPolicyTestRemoval {
+    /// The offer.
     pub offer: SpawnPolicyTestOffer,
+    /// The rule or limit that removed it.
     pub removed_by: String,
 }
 
@@ -440,7 +511,9 @@ pub struct SpawnPolicyTestResult {
     pub fitting: u32,
     /// Offers left, best first: a run would try the first `attempts` of them.
     pub ranking: Vec<SpawnPolicyTestOffer>,
+    /// How many offers a run would try.
     pub attempts: u8,
+    /// The offers the policy removed.
     pub removed: Vec<SpawnPolicyTestRemoval>,
     /// Names of the rules whose condition holds for the run.
     pub applied_rules: Vec<String>,
@@ -471,8 +544,11 @@ pub struct SpawnPolicyReplayRequest {
 pub enum SpawnReplayChoice {
     /// An offer, the first one tried.
     Offer,
+    /// A `no_spawn` rule applied.
     NoSpawn,
+    /// Every offer was removed.
     NoOffer,
+    /// Every offer left was at its limit of machines alive.
     LimitReached,
 }
 
@@ -481,8 +557,11 @@ pub enum SpawnReplayChoice {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnReplayRemoval {
+    /// The rule or limit.
     pub removed_by: String,
+    /// Offers it removed then.
     pub recorded: u32,
+    /// Offers it removes in the replay.
     pub replayed: u32,
 }
 
@@ -491,14 +570,21 @@ pub struct SpawnReplayRemoval {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnReplayDecision {
+    /// The decision replayed.
     pub decision_id: Uuid,
+    /// The run it was for.
     pub execution_run_id: Uuid,
+    /// When it was taken.
     pub created_date: DateTime,
     /// The version the decision was taken with, none for the default procedure.
     pub policy_version_id: Option<Uuid>,
+    /// What it chose then.
     pub recorded: SpawnReplayChoice,
+    /// The offer it chose then, absent when it chose none.
     pub recorded_offer: Option<SpawnDecisionOffer>,
+    /// What the version chooses.
     pub replayed: SpawnReplayChoice,
+    /// The offer the version chooses, absent when it chooses none.
     pub replayed_offer: Option<SpawnDecisionOffer>,
     /// The run error the replayed decision gives when it doesn't spawn.
     pub replayed_refusal: Option<String>,
@@ -526,6 +612,7 @@ pub enum SpawnReplayExclusion {
     Unpriced,
     /// The recorded cost and the replayed price are in different currencies.
     OtherCurrency,
+    /// A reason this version of the types does not know.
     #[serde(other)]
     Unknown,
 }
@@ -556,10 +643,13 @@ pub struct SpawnReplayCost {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnReplayTotal {
+    /// What the machines cost.
     pub recorded: Money,
+    /// What the replayed offers would have cost.
     pub projected: Money,
     /// Projected less recorded: negative for a saving.
     pub difference: Money,
+    /// Decisions counted.
     pub decisions: u32,
 }
 
@@ -568,12 +658,17 @@ pub struct SpawnReplayTotal {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SpawnReplayExclusions {
+    /// Left out because the replay spawns nothing.
     pub refused: u32,
+    /// Left out because the run is still going.
     pub unfinished: u32,
+    /// Left out for lack of a cost or a price.
     pub unpriced: u32,
+    /// Left out because the currencies differ.
     pub other_currency: u32,
 }
 
+/// A version of a spawn policy replayed against past decisions (`spawn_policy_replay`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]

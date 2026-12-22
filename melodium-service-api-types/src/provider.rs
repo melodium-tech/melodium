@@ -11,12 +11,16 @@ use std::fmt;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Provider {
+    /// Scaleway (`scaleway`, or `scw`).
     #[serde(alias = "scw")]
     Scaleway,
+    /// Amazon Web Services (`amazon`, or `aws`).
     #[serde(rename = "amazon", alias = "aws")]
     Aws,
+    /// Clever Cloud (`clever_cloud`, or `cc`).
     #[serde(alias = "cc")]
     CleverCloud,
+    /// A provider this version of the types does not know.
     #[serde(other)]
     Unknown,
 }
@@ -163,11 +167,14 @@ impl ProviderNames {
     }
 }
 
+/// A machine spawned on a provider, by provider and id.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceIdentifier {
+    /// The provider.
     pub provider: Provider,
+    /// The id of the machine.
     pub id: Uuid,
 }
 
@@ -177,18 +184,27 @@ pub struct ProviderInstanceIdentifier {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(tag = "provider", rename_all = "snake_case")]
 pub enum ProviderAuthenticationCredentials {
+    /// Credentials of a Scaleway project.
     #[serde(alias = "scw")]
     Scaleway {
+        /// The secret key of the API key.
         api_key: String,
+        /// The project the machines are created in.
         project_id: String,
+        /// The zones the credentials cover, such as `fr-par-2`.
         #[serde(alias = "zone", deserialize_with = "zones_or_zone")]
         zones: Vec<String>,
     },
+    /// Credentials of an Amazon Web Services account.
     #[serde(rename = "amazon", alias = "aws")]
     Aws {
+        /// The access key id.
         access_key_id: String,
+        /// The secret access key.
         secret_access_key: String,
+        /// The account, as the API names it.
         project_id: String,
+        /// The regions the credentials cover, such as `eu-west-3`.
         #[serde(alias = "zone", deserialize_with = "zones_or_zone")]
         zones: Vec<String>,
     },
@@ -197,10 +213,14 @@ pub enum ProviderAuthenticationCredentials {
     /// expiry to the token itself: give it, so that admins are warned ahead.
     #[serde(alias = "cc")]
     CleverCloud {
+        /// The API token.
         token: String,
+        /// The Clever Cloud organisation the applications are created in, `orga_...`.
         organisation_id: String,
+        /// The zones the credentials cover, such as `par`.
         #[serde(alias = "zone", deserialize_with = "zones_or_zone")]
         zones: Vec<String>,
+        /// When the token expires; required at registration (400 without it).
         #[serde(default)]
         token_expiration: Option<DateTime>,
     },
@@ -212,20 +232,30 @@ pub enum ProviderAuthenticationCredentials {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(tag = "provider", rename_all = "snake_case")]
 pub enum ProviderAuthenticationDetails {
+    /// Credentials of a Scaleway project.
     #[serde(alias = "scw")]
     Scaleway {
+        /// The project the machines are created in.
         project_id: String,
+        /// The zones the credentials cover.
         zones: Vec<String>,
     },
+    /// Credentials of an Amazon Web Services account.
     #[serde(rename = "amazon", alias = "aws")]
     Aws {
+        /// The account, as the API names it.
         project_id: String,
+        /// The regions the credentials cover.
         zones: Vec<String>,
     },
+    /// Credentials of a Clever Cloud organisation.
     #[serde(alias = "cc")]
     CleverCloud {
+        /// The Clever Cloud organisation, `orga_...`.
         organisation_id: String,
+        /// The zones the credentials cover.
         zones: Vec<String>,
+        /// When the token expires, absent when it was not given.
         token_expiration: Option<DateTime>,
     },
 }
@@ -247,7 +277,9 @@ pub enum ProviderZoneKind {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderLocation {
+    /// Latitude, in decimal degrees.
     pub latitude: f64,
+    /// Longitude, in decimal degrees.
     pub longitude: f64,
 }
 
@@ -257,9 +289,11 @@ pub struct ProviderLocation {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderZone {
+    /// The provider.
     pub provider: Provider,
     /// As credentials give it.
     pub zone: String,
+    /// Whether it is a zone or a region.
     pub kind: ProviderZoneKind,
     /// Where it is, as the provider names it.
     pub name: String,
@@ -287,6 +321,7 @@ pub struct ProviderZone {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderZonesRequest {
+    /// Only this provider, every one when absent.
     #[serde(default)]
     pub provider: Option<Provider>,
 }
@@ -327,95 +362,142 @@ where
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(deny_unknown_fields)]
 pub struct ProviderAuthenticationZonesRequest {
+    /// The zones, all of them; those added are checked.
     pub zones: Vec<String>,
 }
 
+/// Provider credentials to check or register, for `provider_authentication_check` and
+/// `provider_authentication_add`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderAuthenticationRequest {
+    /// The organization whose runs use them.
     pub organization_id: Uuid,
+    /// A name to recognize them.
     pub name: String,
+    /// The credentials, by provider.
     pub credentials: ProviderAuthenticationCredentials,
 }
 
+/// Provider credentials of an organization, without their secret parts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderAuthentication {
+    /// The id of the credentials.
     pub id: Uuid,
+    /// The organization whose runs use them.
     pub organization_id: Uuid,
+    /// Their name.
     pub name: String,
+    /// What they are for, by provider.
     pub details: ProviderAuthenticationDetails,
+    /// When they were registered.
     pub added_date: DateTime,
 }
 
+/// The provider credentials of an organization.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderAuthenticationList {
+    /// The credentials.
     pub list: Vec<ProviderAuthentication>,
 }
 
 // ── Shared instance / catalog types ──────────────────────────────────────────
 
+/// A machine type a provider offers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceTypeInfo {
+    /// The provider.
     pub provider: Provider,
+    /// Its name, as the provider gives it.
     pub name: String,
+    /// Its virtual CPUs.
     pub vcpu: u32,
+    /// Its memory, in megabytes.
     pub memory_mb: u64,
+    /// Its storage, in gigabytes.
     pub storage_gb: u64,
+    /// Its CPU architecture, as the provider names it.
     pub arch: String,
+    /// Whether its CPUs are dedicated rather than shared.
     pub dedicated_cpu: bool,
+    /// What the provider tells of its CPU.
     pub info_cpu: String,
+    /// The zones of the credentials where it is offered.
     pub available_zones: Vec<String>,
 }
 
+/// Machine types of a provider (`provider_instance_types`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceTypeList {
+    /// The machine types.
     pub list: Vec<ProviderInstanceTypeInfo>,
 }
 
+/// A system image a provider offers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderImageInfo {
+    /// The provider.
     pub provider: Provider,
+    /// Its id, as the provider gives it.
     pub id: String,
+    /// Its name.
     pub name: String,
+    /// Its CPU architecture, as the provider names it.
     pub arch: String,
+    /// Its operating system.
     pub os: String,
+    /// The version of its system.
     pub version: String,
+    /// The zone it is offered in.
     pub zone: String,
 }
 
+/// System images of a provider (`provider_images`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderImageList {
+    /// The images.
     pub list: Vec<ProviderImageInfo>,
 }
 
 // ── Instance status ───────────────────────────────────────────────────────────
 
+/// A machine spawned on a provider for a run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceInfo {
+    /// The id of the machine.
     pub id: Uuid,
+    /// The credentials it was spawned with.
     pub authentication_id: Uuid,
+    /// Its id on the provider side.
     pub provider_instance_id: String,
+    /// The provider.
     pub provider: Provider,
+    /// Its machine type.
     pub instance_type: String,
+    /// Its zone.
     pub zone: String,
+    /// Its addresses.
     pub ip_addresses: Vec<String>,
+    /// Its status, as the provider names it.
     pub status: String,
+    /// When it was spawned.
     pub spawn_date: DateTime,
+    /// When it was terminated, absent while it is up.
     pub terminate_date: Option<DateTime>,
     /// Execution run this instance was spawned for, if any.
     pub execution_run_id: Option<Uuid>,
@@ -424,29 +506,39 @@ pub struct ProviderInstanceInfo {
     pub storage_mb: i64,
 }
 
+/// Machines spawned on providers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceList {
+    /// The machines.
     pub list: Vec<ProviderInstanceInfo>,
 }
 
+/// A page of machines.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceListRequest {
+    /// How many entries to skip, none when absent.
     pub offset: Option<u32>,
+    /// How many entries to give at most, the method's default when absent.
     pub limit: Option<u32>,
+    /// Only machines spawned before this date.
     pub before: Option<DateTime>,
+    /// The machines still up first.
     #[serde(default)]
     pub active_first: bool,
 }
 
+/// The machines of an organization to list, with the page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderInstanceListOrganizationRequest {
+    /// The organization.
     pub organization_id: Uuid,
+    /// The page.
     pub options: ProviderInstanceListRequest,
 }
 
@@ -459,12 +551,17 @@ pub struct ProviderInstanceListOrganizationRequest {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ProviderResourceKind {
+    /// A server.
     Server,
+    /// A public address.
     Ip,
+    /// A volume.
     Volume,
+    /// A security group.
     SecurityGroup,
     /// A platform application running the worker (Clever Cloud).
     Application,
+    /// A value this version of the types does not know.
     #[serde(other)]
     Unknown,
 }
@@ -474,23 +571,34 @@ pub enum ProviderResourceKind {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderResource {
+    /// The id of the resource.
     pub id: Uuid,
+    /// The provider.
     pub provider: Provider,
+    /// The credentials it was created with.
     pub authentication_id: Uuid,
+    /// The run it was created for.
     pub execution_run_id: Uuid,
+    /// Its zone.
     pub zone: String,
+    /// What it is.
     pub kind: ProviderResourceKind,
     /// ID on the provider side.
     pub provider_resource_id: String,
+    /// When it was created, or found.
     pub created_date: DateTime,
     /// Found on the account when checking nothing was left behind, rather than recorded when
     /// created (its creation response was lost).
     pub discovered: bool,
+    /// When its release was asked for, absent until then.
     pub release_requested_date: Option<DateTime>,
     /// Set once the provider confirmed the resource no longer exists.
     pub released_date: Option<DateTime>,
+    /// How many times its release was tried.
     pub release_attempts: u32,
+    /// When its release was last tried, absent until then.
     pub last_release_attempt_date: Option<DateTime>,
+    /// What the last try answered, absent when it did not fail.
     pub last_release_error: Option<String>,
     /// Its release keeps failing: pending for an hour or more, or failing 10 passes in a row.
     #[serde(default)]
@@ -500,31 +608,41 @@ pub struct ProviderResource {
     pub released_by_hand: bool,
 }
 
+/// Resources created on provider accounts, latest first (`provider_resources_organization`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderResourceList {
+    /// The resources.
     pub list: Vec<ProviderResource>,
 }
 
+/// A page of provider resources, and filters.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderResourceListRequest {
+    /// How many entries to skip, none when absent.
     pub offset: Option<u32>,
+    /// How many entries to give at most, the method's default when absent.
     pub limit: Option<u32>,
+    /// Only resources created before this date.
     pub before: Option<DateTime>,
+    /// Only the resources of this run.
     pub execution_run_id: Option<Uuid>,
     /// Only resources not released yet.
     #[serde(default)]
     pub unreleased_only: bool,
 }
 
+/// The provider resources of an organization to list, with the page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderResourceListOrganizationRequest {
+    /// The organization.
     pub organization_id: Uuid,
+    /// The page and filters.
     pub options: ProviderResourceListRequest,
 }
 
@@ -549,6 +667,7 @@ pub enum ProviderCallOrigin {
     PermissionCheck,
     /// Listing what the account holds, to find resources the platform has no record of.
     Reconciliation,
+    /// A value this version of the types does not know.
     #[serde(other)]
     Unknown,
 }
@@ -559,65 +678,91 @@ pub enum ProviderCallOrigin {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderApiCall {
+    /// The id of the call.
     pub id: Uuid,
+    /// The organization whose credentials made it.
     pub organization_id: Uuid,
+    /// The provider called.
     pub provider: Provider,
     /// `None` once the credentials were deleted along with their organization.
     pub authentication_id: Option<Uuid>,
+    /// The run it was made for, absent when it was for none.
     pub execution_run_id: Option<Uuid>,
     /// User whose request led to the call, `None` when the API acted on its own.
     pub user_id: Option<Uuid>,
+    /// Why it was made.
     pub origin: ProviderCallOrigin,
+    /// What it did, as the API names it.
     pub operation: String,
+    /// The HTTP method.
     pub method: HttpMethod,
+    /// The URL called.
     pub url: String,
+    /// The body sent, absent when there was none or it was not kept.
     pub request_body: Option<String>,
     /// `None` when no response was received.
     pub response_status: Option<u16>,
     /// Kept for calls changing the account and for failures, truncated to 16 KiB.
     pub response_body: Option<String>,
+    /// What went wrong, absent when the call succeeded.
     pub error: Option<String>,
+    /// When it was made.
     pub call_date: DateTime,
+    /// How long it took, in milliseconds.
     pub duration_ms: u32,
 }
 
+/// Calls made to providers, latest first (`provider_api_calls_organization`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderApiCallList {
+    /// The calls.
     pub list: Vec<ProviderApiCall>,
 }
 
+/// A page of provider calls, and filters.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderApiCallListRequest {
+    /// How many entries to skip, none when absent.
     pub offset: Option<u32>,
+    /// How many entries to give at most, the method's default when absent.
     pub limit: Option<u32>,
+    /// Only calls made before this date.
     pub before: Option<DateTime>,
+    /// Only the calls made for this run.
     pub execution_run_id: Option<Uuid>,
 }
 
+/// The provider calls of an organization to list, with the page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ProviderApiCallListOrganizationRequest {
+    /// The organization.
     pub organization_id: Uuid,
+    /// The page and filters.
     pub options: ProviderApiCallListRequest,
 }
 
 // ── Permission check ──────────────────────────────────────────────────────────
 
+/// Whether credentials have a permission runs need.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ProviderPermissionStatus {
+    /// They have it.
     Granted,
+    /// They lack it.
     Missing,
     /// The provider gave no answer telling either way.
     Unverified,
+    /// A value this version of the types does not know.
     #[serde(other)]
     Unknown,
 }
@@ -630,6 +775,7 @@ pub struct ProviderPermission {
     /// As the provider names it: an IAM action (`ec2:RunInstances`) on AWS, a permission set
     /// (`InstancesFullAccess`) on Scaleway.
     pub permission: String,
+    /// Whether they have it.
     pub status: ProviderPermissionStatus,
     /// Provider message explaining a status other than granted.
     pub detail: Option<String>,
@@ -673,6 +819,7 @@ pub struct ReleaseByHandRequest {
     pub note: String,
 }
 
+/// What closing a release by hand did (`provider_spawn_released_by_hand`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -688,10 +835,12 @@ pub enum ReleaseByHandOutcome {
     Failed,
 }
 
+/// The answer of `provider_spawn_released_by_hand`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ReleaseByHandResponse {
+    /// What it did.
     pub outcome: ReleaseByHandOutcome,
     /// What failed, for `failed`.
     pub error: Option<String>,
