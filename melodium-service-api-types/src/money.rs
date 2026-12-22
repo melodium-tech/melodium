@@ -9,16 +9,20 @@ use std::fmt;
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct Money {
+    /// The amount, in units of the currency (not cents), with as many decimals as needed.
     #[serde(with = "rust_decimal::serde::float")]
     #[cfg_attr(feature = "typescript", tsify(type = "number"))]
     pub amount: Decimal,
+    /// The currency, as an ISO 4217 code.
     pub currency: CurrencyCode,
 }
 
 /// Amounts of two currencies were meant to be added or compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CurrencyMismatch {
+    /// The currency of the first amount.
     pub left: CurrencyCode,
+    /// The currency of the other amount.
     pub right: CurrencyCode,
 }
 
@@ -31,10 +35,12 @@ impl fmt::Display for CurrencyMismatch {
 impl std::error::Error for CurrencyMismatch {}
 
 impl Money {
+    /// An amount of `amount` units of `currency`.
     pub fn new(amount: Decimal, currency: CurrencyCode) -> Self {
         Self { amount, currency }
     }
 
+    /// No money, in `currency`.
     pub fn zero(currency: CurrencyCode) -> Self {
         Self::new(Decimal::ZERO, currency)
     }
@@ -55,6 +61,7 @@ impl Money {
         Money::new(self.amount * factor, self.currency)
     }
 
+    /// Whether the amount is below zero.
     pub fn is_negative(&self) -> bool {
         self.amount.is_sign_negative() && !self.amount.is_zero()
     }
