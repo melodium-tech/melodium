@@ -64,8 +64,6 @@ pub struct DetailedExecutionCluster {
     pub port: u16,
     /// The version of its controller.
     pub controler_version: String,
-    /// The key of the cluster, as it registered.
-    pub key: Uuid,
     /// The region it runs in.
     pub region: String,
     /// The zone it runs in.
