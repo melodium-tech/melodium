@@ -1,3 +1,5 @@
+//! Paging of listings, and helpers to read and write languages.
+
 use codes_iso_639::part_1::LanguageCode;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::str::FromStr;

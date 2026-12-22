@@ -1,3 +1,5 @@
+//! Read-only tokens for systems outside the API to read the artifacts of an organization.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

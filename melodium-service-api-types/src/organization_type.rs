@@ -1,3 +1,5 @@
+//! The kinds of organizations.
+
 use serde::{Deserialize, Serialize};
 
 /// What kind of organization an organization is. An `individual` needs no VAT number to buy a plan,

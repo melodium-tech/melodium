@@ -1,3 +1,5 @@
+//! Runs, public runs and groups, their listings and reports, and run tokens.
+
 use crate::{
     Arch, DateTime, ExecutionRunModeRequest, ExecutionRunResult, ExecutionRunVolume,
     ExecutionRunVolumeMount, Gpu, Os, ProviderInstanceIdentifier, Source, SystemRequest, Uuid,

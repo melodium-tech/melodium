@@ -1,3 +1,5 @@
+//! Grants to view the renders of a run.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

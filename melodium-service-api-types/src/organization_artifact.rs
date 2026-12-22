@@ -1,3 +1,5 @@
+//! Listing the artifacts of an organization across its runs.
+
 use crate::{Artifact, ArtifactAccess, ArtifactState, DateTime};
 use serde::{Deserialize, Serialize};
 

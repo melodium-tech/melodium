@@ -1,3 +1,5 @@
+//! The plain answer of calls that only say whether they did what they were asked.
+
 use serde::{Deserialize, Serialize};
 
 /// The answer of a call that only says whether it did what it was asked.

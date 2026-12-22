@@ -1,3 +1,7 @@
+//! Sign-in, sessions and the second factor; organizations, their members, billing profile, plans
+//! and audit log; users and registration; open-source applications; migrations of CI/CD projects;
+//! leaked tokens; and the public pages of public runs, readable without an account.
+
 use crate::Api;
 use melodium_api_client::ApiResult;
 use melodium_service_api_types::*;

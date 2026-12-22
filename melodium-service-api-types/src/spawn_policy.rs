@@ -1,3 +1,5 @@
+//! Spawn policies, which decide the machines runs get, and their decisions, tests and replays.
+
 use crate::{Arch, DateTime, Money, Provider, Uuid};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

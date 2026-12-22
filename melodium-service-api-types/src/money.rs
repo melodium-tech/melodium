@@ -1,3 +1,5 @@
+//! Amounts in a currency.
+
 use crate::CurrencyCode;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};

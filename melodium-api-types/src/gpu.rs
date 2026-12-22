@@ -1,3 +1,5 @@
+//! GPUs a run or a container asks for.
+
 use serde::{Deserialize, Serialize};
 
 /// GPUs needed by the engine of a run, or by one of its containers.

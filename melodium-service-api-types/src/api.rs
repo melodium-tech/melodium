@@ -1,3 +1,5 @@
+//! The version of the API.
+
 use crate::DateTime;
 use serde::{Deserialize, Serialize};
 

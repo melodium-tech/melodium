@@ -1,3 +1,5 @@
+//! Cache scopes, which keep apart the caches of the runs holding their token.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

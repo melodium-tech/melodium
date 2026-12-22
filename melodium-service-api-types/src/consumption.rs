@@ -1,3 +1,6 @@
+//! What runs, groups, programs and organizations consumed and cost, with their usage metrics and
+//! comparisons.
+
 use crate::{CurrencyCode, DateTime, MetricCapacity, MetricSample, Money, Provider, Uuid};
 use melodium_share::RawValue;
 use serde::{Deserialize, Serialize};

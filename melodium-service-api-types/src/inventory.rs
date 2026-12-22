@@ -1,3 +1,6 @@
+//! The environment inventory of runs, their SBOMs and vulnerability findings, vulnerability
+//! policies and compliance flags.
+
 use crate::{
     Arch, ArtifactEvidence, ArtifactState, CurrencyCode, DateTime, OsFamily, Provider,
     SpawnOfferBoot, StorageRequest, Uuid, VexStatus,

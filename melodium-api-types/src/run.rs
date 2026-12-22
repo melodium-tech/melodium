@@ -1,3 +1,5 @@
+//! Starting a run, following a distributed one, and pushing its reports.
+
 use crate::{Arch, Gpu, ServiceMode, Source, SystemRequest, Uuid};
 use core::net::IpAddr;
 use melodium_share::{Identifier, RawValue};

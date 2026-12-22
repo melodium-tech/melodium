@@ -1,3 +1,6 @@
+//! Cloud providers: their names and zones, credentials, catalogs, machines, resources and the calls
+//! made to them.
+
 use crate::{DateTime, HttpMethod, Uuid};
 use serde::{Deserialize, Serialize};
 use std::fmt;

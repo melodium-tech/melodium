@@ -1,3 +1,5 @@
+//! The forms of the website.
+
 use serde::{Deserialize, Serialize};
 
 /// A message of the forms of the website, for `demo_feedback`.

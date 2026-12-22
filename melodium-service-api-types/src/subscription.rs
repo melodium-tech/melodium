@@ -1,3 +1,5 @@
+//! Subscriptions to plans.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

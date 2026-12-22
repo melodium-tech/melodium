@@ -1,3 +1,5 @@
+//! The charges of the Clever Cloud add-on of an organization.
+
 use crate::{CurrencyCode, DateTime, Uuid};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};

@@ -1,3 +1,5 @@
+//! VEX statements: an organization's exceptions to vulnerability findings.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

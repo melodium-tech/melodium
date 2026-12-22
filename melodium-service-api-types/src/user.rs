@@ -1,3 +1,5 @@
+//! Users and their profiles.
+
 use crate::{
     deserialize_lang, serialize_lang, CountryCode, DateTime, LanguageCode, TimeZone, UserState,
     Uuid,

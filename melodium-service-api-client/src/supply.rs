@@ -1,3 +1,7 @@
+//! The software supply chain of runs: their environment inventory, the vulnerabilities of their
+//! SBOMs, the vulnerability policy and VEX statements of an organization, and compliance flags on
+//! images and engine builds.
+
 use crate::Api;
 use melodium_api_client::ApiResult;
 use melodium_service_api_types::*;

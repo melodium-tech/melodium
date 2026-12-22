@@ -1,3 +1,5 @@
+//! Usage samples a run reports from its machine.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

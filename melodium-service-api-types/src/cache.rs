@@ -1,3 +1,5 @@
+//! Caches of an organization and the restores of runs.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

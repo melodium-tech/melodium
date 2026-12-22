@@ -1,3 +1,5 @@
+//! Storages of an organization's own, their checks and CORS rules.
+
 use crate::{DateTime, HttpMethod, Uuid};
 use serde::{Deserialize, Serialize};
 

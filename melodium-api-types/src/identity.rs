@@ -1,3 +1,5 @@
+//! Identity tokens of runs, which clouds and stores trust through federation.
+
 use crate::DateTime;
 use serde::{Deserialize, Serialize};
 

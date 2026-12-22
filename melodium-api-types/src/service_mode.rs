@@ -1,3 +1,5 @@
+//! How a cluster is run, and for whom.
+
 use serde::{Deserialize, Serialize};
 
 /// How a cluster is run, and for whom.

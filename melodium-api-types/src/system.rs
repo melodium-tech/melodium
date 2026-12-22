@@ -1,3 +1,5 @@
+//! The system a machine must run: an operating system or one image.
+
 use serde::{Deserialize, Serialize};
 
 /// What the worker runs on: an operating system described by its characteristics,

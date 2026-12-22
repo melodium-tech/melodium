@@ -1,3 +1,5 @@
+//! Organizations, their billing profile and what their members may see.
+
 use crate::{Address, CountryCode, DateTime, OrganizationType, Uuid};
 use serde::{Deserialize, Serialize};
 

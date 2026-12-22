@@ -1,3 +1,5 @@
+//! Listing, changing and following the artifacts of runs.
+
 use crate::{Artifact, ArtifactAccess, ArtifactRetention, DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

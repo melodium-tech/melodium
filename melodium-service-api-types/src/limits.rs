@@ -1,3 +1,5 @@
+//! The kinds of plans, what they allow, and what an organization uses of them.
+
 use serde::{Deserialize, Serialize};
 
 /// The kind of a plan, as the API treats it. Stored plan names are free strings (core staff and

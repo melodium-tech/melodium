@@ -1,3 +1,5 @@
+//! The keys provenance statements of runs are signed with.
+
 use crate::DateTime;
 use serde::{Deserialize, Serialize};
 

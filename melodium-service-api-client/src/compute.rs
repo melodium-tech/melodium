@@ -1,3 +1,7 @@
+//! Where runs execute: clusters and their tokens, provider credentials and what they offer, the
+//! machines and resources spawned with them and the calls made to providers, spawn policies and
+//! their decisions, and image aliases.
+
 use crate::Api;
 use melodium_api_client::ApiResult;
 use melodium_service_api_types::*;

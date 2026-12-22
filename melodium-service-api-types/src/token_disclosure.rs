@@ -1,3 +1,5 @@
+//! Reports of leaked tokens, and checking and revoking tokens.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

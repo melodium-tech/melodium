@@ -1,3 +1,6 @@
+//! Secrets of an organization with their rules and accesses, storages of its own, caches and cache
+//! scopes, and artifact tokens.
+
 use crate::Api;
 use melodium_api_client::ApiResult;
 use melodium_service_api_types::*;

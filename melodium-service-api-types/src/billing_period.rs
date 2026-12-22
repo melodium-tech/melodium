@@ -1,3 +1,5 @@
+//! How often a plan is paid for.
+
 use serde::{Deserialize, Serialize};
 
 /// How often a plan is paid for.

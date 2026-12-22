@@ -1,3 +1,5 @@
+//! Signing in, sessions, failed sign-ins and the second factor.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

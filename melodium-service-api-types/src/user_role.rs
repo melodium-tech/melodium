@@ -1,3 +1,5 @@
+//! Roles of users in organizations.
+
 use crate::{DateTime, Organization, User};
 use serde::{Deserialize, Serialize};
 

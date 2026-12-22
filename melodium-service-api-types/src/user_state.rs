@@ -1,3 +1,5 @@
+//! Where the account of a user stands.
+
 use serde::{Deserialize, Serialize};
 
 /// Where the account of a user stands.

@@ -1,3 +1,7 @@
+//! Runs and groups of runs: finding and reading them, their logs, debug events and program dumps,
+//! the errors they reported, the artifacts they pushed and their provenance, render grants for
+//! their reports, and the run tokens that start runs for an organization.
+
 use crate::Api;
 use melodium_api_client::ApiResult;
 use melodium_service_api_types::*;

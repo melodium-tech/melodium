@@ -1,3 +1,5 @@
+//! What an organization could change to spend less.
+
 use crate::{CompareChild, CostDelta, DateTime, Money, Provider, Uuid};
 use melodium_share::RawValue;
 use serde::{Deserialize, Serialize};

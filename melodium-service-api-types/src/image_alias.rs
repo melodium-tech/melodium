@@ -1,3 +1,5 @@
+//! Names an organization gives to provider images, so that programs stay provider-neutral.
+
 use crate::{DateTime, Provider, Uuid};
 use serde::{Deserialize, Serialize};
 

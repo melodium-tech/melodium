@@ -1,3 +1,5 @@
+//! Postal addresses on file, for billing.
+
 use crate::{CountryCode, Uuid};
 use serde::{Deserialize, Serialize};
 

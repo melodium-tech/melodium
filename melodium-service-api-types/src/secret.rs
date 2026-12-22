@@ -1,3 +1,5 @@
+//! Secrets of an organization, their rules and accesses.
+
 use crate::{DateTime, SecretVersionInfo, Uuid};
 use serde::{Deserialize, Serialize};
 

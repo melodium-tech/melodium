@@ -1,3 +1,5 @@
+//! Restoring a cache for a run.
+
 use crate::{StorageRequest, Uuid};
 use serde::{Deserialize, Serialize};
 

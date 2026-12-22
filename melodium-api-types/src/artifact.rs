@@ -1,3 +1,5 @@
+//! Artifacts of runs: their access, retention, evidence kinds, files, copies and downloads.
+
 use crate::{DateTime, StorageRequest, Uuid};
 use serde::{Deserialize, Serialize};
 

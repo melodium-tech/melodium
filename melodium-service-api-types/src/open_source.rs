@@ -1,3 +1,5 @@
+//! Applications of organizations for the free `open_source` plan.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

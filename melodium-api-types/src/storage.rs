@@ -1,3 +1,5 @@
+//! Upload sessions to run storage, and the presigned requests they hand out.
+
 use crate::Uuid;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

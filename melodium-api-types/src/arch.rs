@@ -1,3 +1,5 @@
+//! CPU architectures, as runs ask for them and machines report them.
+
 use serde::{Deserialize, Serialize};
 
 /// CPU architecture, named as in the OCI image specification (`GOARCH` values),

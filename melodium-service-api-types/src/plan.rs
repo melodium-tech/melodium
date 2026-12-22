@@ -1,3 +1,5 @@
+//! The plans of organizations.
+
 use crate::{BillingPeriod, DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

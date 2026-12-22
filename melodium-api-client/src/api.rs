@@ -1,3 +1,6 @@
+//! The calls the engine makes: starting and following a run, its reports, secrets and identity
+//! tokens, caches and uploads, artifacts and the matching of SBOMs against vulnerabilities.
+
 use crate::{core::Core, ApiResult, HttpClient};
 use melodium_api_types::*;
 use reqwest::Url;

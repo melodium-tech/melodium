@@ -1,3 +1,5 @@
+//! Versions of secrets, as runs write them.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 

@@ -1,3 +1,5 @@
+//! Registering users and organizations.
+
 use crate::{
     deserialize_lang, serialize_lang, CountryCode, LanguageCode, OrganizationType, TimeZone, Uuid,
 };

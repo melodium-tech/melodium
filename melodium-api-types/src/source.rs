@@ -1,3 +1,5 @@
+//! The source a run builds from, and who says so.
+
 use serde::{Deserialize, Serialize};
 
 /// The source a run builds from: a repository, a revision, a reference and a path in it, and who

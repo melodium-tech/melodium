@@ -1,3 +1,7 @@
+//! Buying plans and redeeming coupons, the limits of an organization, the Clever Cloud charges of
+//! an add-on, and what runs, groups, programs and organizations consumed and cost, with comparisons
+//! and recommendations.
+
 use crate::Api;
 use melodium_api_client::ApiResult;
 use melodium_service_api_types::*;

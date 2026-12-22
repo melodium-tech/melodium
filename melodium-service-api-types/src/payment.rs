@@ -1,3 +1,5 @@
+//! Buying a plan.
+
 use crate::{BillingPeriod, CurrencyCode, Uuid};
 use serde::{Deserialize, Serialize};
 

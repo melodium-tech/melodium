@@ -1,3 +1,5 @@
+//! Migrations of CI/CD projects.
+
 use crate::{DateTime, Uuid};
 use serde::{Deserialize, Serialize};
 
