@@ -10,3 +10,4 @@
 - Adding plans, billing, limits and consumption: plan suggestions and subscriptions, coupons, the limits of an organization, what runs, groups, programs and organizations consumed and cost, usage metrics, comparisons of programs, recommendations, and the charges of the Clever Cloud add-on (#198).
 - Adding inventory, vulnerabilities and VEX: the inventory of a run and its export and search, the findings of an SBOM, the vulnerability policy of an organization, VEX statements and their export, and compliance flags with their incidents (#199).
 - Every public type, field and variant is documented: what it means, its units and formats, and what an absent value means (#207).
+- `#![deny(missing_docs)]`: a public item without a doc comment fails the build (#207).

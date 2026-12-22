@@ -11,3 +11,5 @@
 - Adding inventory, vulnerabilities and VEX: the inventory of a run and its export and search, the findings of an SBOM, the vulnerability policy of an organization, VEX statements and their export, and compliance flags with their incidents (#199).
 - JavaScript face for browsers with the `web` feature: `web_exports!` exports the methods of the client and the ones of `melodium-api-client` it dereferences to (#200).
 - Every method is documented: what it does, who may call it, what it changes and the failures a caller can act on (#207).
+- `#![deny(missing_docs)]`: a public item without a doc comment fails the build (#207).
+- `tests/doc_comments.rs` fails on a method whose doc comment does not start with one sentence on its own line (#207).
