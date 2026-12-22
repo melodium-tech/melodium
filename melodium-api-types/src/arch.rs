@@ -11,10 +11,13 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Arch {
+    /// x86-64 (`amd64`, or `x86_64`).
     #[serde(alias = "x86_64")]
     Amd64,
+    /// 64-bit ARM (`arm64`, or `aarch64`).
     #[serde(alias = "aarch64")]
     Arm64,
+    /// 32-bit x86 (`386`, or `x86`, `i686`, `i586`, `i386`).
     #[serde(
         rename = "386",
         alias = "x86",
@@ -23,26 +26,39 @@ pub enum Arch {
         alias = "i386"
     )]
     I386,
+    /// 32-bit ARM (`arm`, or `armv7`).
     #[serde(alias = "armv7")]
     Arm,
+    /// 64-bit RISC-V (`riscv64`).
     #[serde(alias = "riscv64gc")]
     Riscv64,
+    /// 64-bit little-endian POWER (`ppc64le`).
     #[serde(alias = "powerpc64le")]
     Ppc64le,
+    /// 64-bit big-endian POWER (`ppc64`).
     #[serde(alias = "powerpc64")]
     Ppc64,
+    /// IBM Z (`s390x`).
     S390x,
+    /// 64-bit LoongArch (`loong64`).
     #[serde(alias = "loongarch64")]
     Loong64,
+    /// 32-bit big-endian MIPS (`mips`).
     Mips,
+    /// 32-bit little-endian MIPS (`mipsle`).
     #[serde(alias = "mipsel")]
     Mipsle,
+    /// 64-bit big-endian MIPS (`mips64`).
     Mips64,
+    /// 64-bit little-endian MIPS (`mips64le`).
     #[serde(alias = "mips64el")]
     Mips64le,
+    /// 32-bit WebAssembly (`wasm32`).
     #[serde(alias = "wasm")]
     Wasm32,
+    /// 64-bit WebAssembly (`wasm64`).
     Wasm64,
+    /// An architecture this version of the types does not know.
     #[serde(other)]
     Unknown,
 }
