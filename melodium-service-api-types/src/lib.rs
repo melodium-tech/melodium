@@ -15,6 +15,7 @@ mod common;
 mod consumption;
 mod coupon;
 mod distant;
+mod domain;
 mod execution_cluster;
 mod execution_run;
 mod image_alias;
@@ -92,6 +93,9 @@ pub use consumption::{
 };
 pub use coupon::CouponRedemptionRequest;
 pub use distant::Access;
+pub use domain::{
+    DomainStatus, OrganizationDomain, OrganizationDomainList, OrganizationDomainRequest,
+};
 pub use execution_cluster::{
     DetailedExecutionCluster, ExecutionClusterAuthenticationToken,
     ExecutionClusterAuthenticationTokenList, ExecutionClusterList,

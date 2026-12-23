@@ -110,6 +110,14 @@ pub enum AuditAction {
     ProviderPriceAdded,
     /// A provider billing rule was added.
     BillingRuleAdded,
+    /// An email domain was declared.
+    DomainAdded,
+    /// An email domain was verified.
+    DomainVerified,
+    /// An email domain was removed.
+    DomainRemoved,
+    /// An email domain lost its verification, its record missing for too long.
+    DomainSuspended,
     /// An action this version of the types does not know.
     #[serde(other)]
     Unknown,
@@ -168,6 +176,8 @@ pub enum AuditTargetKind {
     ProviderPrice,
     /// A provider billing rule.
     BillingRule,
+    /// An email domain.
+    Domain,
     /// A kind this version of the types does not know.
     #[serde(other)]
     Unknown,
