@@ -4,6 +4,10 @@ This crate is the HTTP client of the API of Cadence.CI (`api.melodium.tech`): th
 
 The client holds the addresses of the calls and the HTTP exchange. The types are the ones of `melodium-api-types`. Other clients, for the services around Mélodium, are built on its transport.
 
+## Calls and errors
+
+Every method says which token it takes, what it changes, and the failures a caller can act on: most calls of the engine take a run token, or the machine token of the run they are about. The errors are described on `ApiError`.
+
 ## JavaScript for browsers
 
 With the `web` feature, the calls the engine makes are exported to JavaScript through `wasm-bindgen`, with the TypeScript definitions of the types. A crate defining the JavaScript class, which owns the final client, gets them in a few lines:

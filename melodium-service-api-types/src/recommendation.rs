@@ -1,3 +1,5 @@
+//! What an organization could change to spend less.
+
 use crate::{CompareChild, CostDelta, DateTime, Money, Provider, Uuid};
 use melodium_share::RawValue;
 use serde::{Deserialize, Serialize};
@@ -50,6 +52,7 @@ pub enum RegressionMeasure {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct RecommendationScope {
+    /// The program, absent when the recommendation is not about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
     /// The version a regression is in.
@@ -67,10 +70,13 @@ pub struct RecommendationScope {
     /// As posted by one of them, never interpreted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<BTreeMap<String, RawValue>>,
+    /// The provider, absent when it is not about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<Provider>,
+    /// The provider credentials, absent when it is not about some.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_id: Option<Uuid>,
+    /// Their name, absent with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_name: Option<String>,
     /// Zone or region.
@@ -89,7 +95,9 @@ pub struct RecommendationScope {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct CpuMemory {
+    /// CPU, in thousandths of a CPU.
     pub cpu_mcpu: u64,
+    /// Memory, in megabytes.
     pub memory_mb: u64,
 }
 
@@ -98,9 +106,13 @@ pub struct CpuMemory {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct PricedType {
+    /// The provider's machine type.
     pub instance_type: String,
+    /// Its virtual CPUs.
     pub vcpu: u32,
+    /// Its memory, in megabytes.
     pub memory_mb: u64,
+    /// Its hourly list price, absent when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hourly_price: Option<Money>,
 }
@@ -137,13 +149,17 @@ pub struct RightSizingEvidence {
 pub struct RoundingEvidence {
     /// Runs with both a billed server and an executed time.
     pub measured_runs: u32,
+    /// Seconds billed, summed over the runs.
     pub billed_seconds: u64,
+    /// Seconds executed, summed over the runs.
     pub executed_seconds: u64,
     /// From the servers' creation to their release.
     pub server_seconds: u64,
     /// Billed past the servers' release: the provider's minimum and rounding.
     pub rounding_seconds: u64,
+    /// Median seconds billed per run.
     pub billed_p50_s: u64,
+    /// Median seconds executed per run.
     pub executed_p50_s: u64,
     /// What the rounding cost, per currency.
     pub rounding_cost: Vec<Money>,
@@ -156,6 +172,7 @@ pub struct RoundingEvidence {
 pub struct FailedSpawnsEvidence {
     /// Spawns other than the one their run ran on, of ended runs.
     pub attempts: u32,
+    /// Runs those attempts were for.
     pub runs: u32,
     /// What the attempts cost, per currency. Admins, Operators and core staff only.
     #[serde(default)]
@@ -171,13 +188,16 @@ pub struct StuckReleaseEvidence {
     pub resources: u32,
     /// When the first of them was created.
     pub since: DateTime,
+    /// What the last try to release answered, absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_release_error: Option<String>,
     /// Admins, Operators and core staff only, as the amounts below.
     #[serde(default)]
     pub burn_per_hour: Vec<Money>,
+    /// What its resources cost since they were created, per currency.
     #[serde(default)]
     pub cost_so_far: Vec<Money>,
+    /// What they cost since the run ended, per currency.
     #[serde(default)]
     pub cost_since_run_end: Vec<Money>,
 }
@@ -192,13 +212,17 @@ pub struct RegressionEvidence {
     pub previous_version: String,
     /// What rose more than 20 %.
     pub measures: Vec<RegressionMeasure>,
+    /// Executions of the previous version counted.
     pub previous_executions: u32,
+    /// Median duration of the previous version, in seconds, absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_duration_p50_s: Option<u64>,
+    /// Median duration of this version, in seconds, absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_p50_s: Option<u64>,
     /// Median cost per execution, per currency.
     pub previous_cost_p50: Vec<Money>,
+    /// Median cost per execution of this version, per currency.
     pub cost_p50: Vec<Money>,
     /// The differences per currency, split as the comparison of #214 splits them.
     pub totals: Vec<CostDelta>,
@@ -213,12 +237,16 @@ pub struct RegressionEvidence {
 pub struct CacheMissesEvidence {
     /// Runs that restored at least one cache.
     pub runs: u32,
+    /// Restores asked for.
     pub restores: u32,
+    /// Restores that missed.
     pub misses: u32,
     /// Runs with at least one miss.
     pub runs_missing: u32,
+    /// Median seconds executed by runs with a miss, absent without such runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executed_p50_s_missing: Option<u64>,
+    /// Median seconds executed by runs without a miss, absent without such runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executed_p50_s_hitting: Option<u64>,
     /// What a run with a miss lasts more than one without, when both kinds were seen.
@@ -235,16 +263,22 @@ pub struct RecommendationEvidence {
     /// Executions (run groups) in the period it stands on: never fewer than 5, except for a
     /// stuck release, which is one spawn.
     pub executions: u32,
+    /// Given for a recommendation of that kind, absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_sizing: Option<RightSizingEvidence>,
+    /// Given for a recommendation of that kind, absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rounding_waste: Option<RoundingEvidence>,
+    /// Given for a recommendation of that kind, absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_spawns: Option<FailedSpawnsEvidence>,
+    /// Given for a recommendation of that kind, absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuck_release: Option<StuckReleaseEvidence>,
+    /// Given for a recommendation of that kind, absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regression: Option<RegressionEvidence>,
+    /// Given for a recommendation of that kind, absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_misses: Option<CacheMissesEvidence>,
 }
@@ -254,8 +288,11 @@ pub struct RecommendationEvidence {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct Recommendation {
+    /// What it is about.
     pub kind: RecommendationKind,
+    /// What it applies to.
     pub scope: RecommendationScope,
+    /// The numbers it stands on.
     pub evidence: RecommendationEvidence,
     /// Per currency, at the pace of the period (730 hours a month). Empty when it can't be
     /// estimated, or when the amounts aren't shown to the reader.
@@ -268,9 +305,13 @@ pub struct Recommendation {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct RecommendationList {
+    /// Start of the period it looked at.
     pub from: DateTime,
+    /// End of that period.
     pub to: DateTime,
+    /// The recommendations, the largest saving first.
     pub recommendations: Vec<Recommendation>,
+    /// What they would save a month together, per currency.
     pub monthly_saving: Vec<Money>,
 }
 

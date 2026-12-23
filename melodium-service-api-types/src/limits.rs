@@ -1,3 +1,5 @@
+//! The kinds of plans, what they allow, and what an organization uses of them.
+
 use serde::{Deserialize, Serialize};
 
 /// The kind of a plan, as the API treats it. Stored plan names are free strings (core staff and
@@ -12,8 +14,11 @@ pub enum PlanKind {
     /// No active plan.
     #[serde(rename = "none")]
     NoPlan,
+    /// The plan of the beta.
     Beta,
+    /// The Basic plan, sold.
     Basic,
+    /// The Pro plan, sold.
     Pro,
     /// Provisioned and billed by Clever Cloud: any of its plans other than the two below.
     CleverCloud,
@@ -55,12 +60,14 @@ pub struct PlanLimits {
     pub metrics_retention_days: u32,
 }
 
+/// A plan of the catalog, with what it allows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct PlanCatalogEntry {
     /// `none` for an organization without an active plan, else the name of the plan.
     pub plan_kind: PlanKind,
+    /// What an organization holding it may keep.
     pub limits: PlanLimits,
 }
 
@@ -81,21 +88,26 @@ pub struct PlanCatalog {
 pub struct OrganizationLimits {
     /// Its most generous active plan, `none` without any.
     pub plan_kind: PlanKind,
+    /// Secrets of its own it may hold.
     pub max_secrets: u64,
     /// The secrets the limit counts: run secrets, not removed ones, not the platform ones.
     pub secrets: u64,
+    /// Bytes that may be managed for it, wherever they are kept.
     pub managed_storage_bytes: u64,
     /// Bytes managed for it, as the check of its limit counts them: caches and artifacts wherever
     /// they are kept, each object once and pending uploads included, and the reports of runs
     /// ended a few minutes ago or more.
     pub managed_used_bytes: u64,
+    /// Bytes it may keep on the Cadence.CI bucket, part of the above.
     pub bucket_storage_bytes: u64,
     /// Bytes it keeps on the Cadence.CI bucket (pending uploads included).
     pub bucket_used_bytes: u64,
+    /// Storages of its own it may connect.
     pub max_own_storages: u64,
     /// Storages of its own, not removed, whatever their role. An organization may have more than
     /// its plan allows after a downgrade: they keep working, only a new one is refused.
     pub own_storages: u64,
+    /// Days run records and artifacts are kept by default.
     pub retention_days: u32,
 }
 

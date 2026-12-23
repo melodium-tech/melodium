@@ -1,3 +1,5 @@
+//! The charges of the Clever Cloud add-on of an organization.
+
 use crate::{CurrencyCode, DateTime, Uuid};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,7 @@ pub enum CleverCloudChargeStatus {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct CleverCloudCharge {
+    /// The id of the charge.
     pub id: Uuid,
     /// First day of the billed month (`YYYY-MM-DD`, UTC).
     #[cfg_attr(feature = "typescript", tsify(type = "string"))]
@@ -48,6 +51,7 @@ pub struct CleverCloudCharge {
     /// Day after the last billed one (excluded).
     #[cfg_attr(feature = "typescript", tsify(type = "string"))]
     pub billed_to: NaiveDate,
+    /// What it was taken for.
     pub kind: CleverCloudChargeKind,
     /// Plan id at the time of the count, applying to the whole month.
     pub plan: String,
@@ -55,11 +59,15 @@ pub struct CleverCloudCharge {
     pub seats: u32,
     /// Per user and full month.
     pub unit_price_cents: u32,
+    /// The amount charged, in cents of `currency`, excluding VAT.
     pub amount_cents: u64,
+    /// The currency, as an ISO 4217 code.
     pub currency: CurrencyCode,
+    /// Where it stands.
     pub status: CleverCloudChargeStatus,
     /// When the users were counted.
     pub snapshot_date: DateTime,
+    /// When it was sent to Clever Cloud, absent until then.
     pub sent_date: Option<DateTime>,
 }
 
@@ -68,17 +76,24 @@ pub struct CleverCloudCharge {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct CleverCloudChargeEstimate {
+    /// First day of the month (`YYYY-MM-DD`, UTC).
     #[cfg_attr(feature = "typescript", tsify(type = "string"))]
     pub period_start: NaiveDate,
+    /// First billed day.
     #[cfg_attr(feature = "typescript", tsify(type = "string"))]
     pub billed_from: NaiveDate,
     /// Day after the last billed one (excluded): the first day of the next month.
     #[cfg_attr(feature = "typescript", tsify(type = "string"))]
     pub billed_to: NaiveDate,
+    /// The plan of the add-on now.
     pub plan: String,
+    /// Users counted now: every member but the add-on's technical account.
     pub seats: u32,
+    /// Price per user and full month, in cents.
     pub unit_price_cents: u32,
+    /// The amount it would be, in cents of `currency`, excluding VAT.
     pub amount_cents: u64,
+    /// The currency, as an ISO 4217 code.
     pub currency: CurrencyCode,
     /// When the users of this month will be counted: the last day of the month, 22:00 UTC.
     pub snapshot_date: DateTime,
@@ -90,6 +105,9 @@ pub struct CleverCloudChargeEstimate {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct CleverCloudCharges {
+    /// The charges, newest first.
     pub list: Vec<CleverCloudCharge>,
+    /// The estimate of the month running, absent when there is nothing to estimate, as without a
+    /// running add-on.
     pub current_month: Option<CleverCloudChargeEstimate>,
 }

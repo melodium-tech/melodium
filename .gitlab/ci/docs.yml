@@ -41,6 +41,19 @@ doc:melodium:reference:
     reports:
       dotenv: variables.env
 
+# The doc comments of the API crates are their documentation everywhere (docs.rs, the
+# TypeScript definitions, the tools of the API): a broken link or a warning fails the pipeline.
+doc:api:check:
+  stage: doc
+  image: rust:trixie
+  needs: []
+  dependencies: []
+  variables:
+    RUSTDOCFLAGS: "-D warnings"
+  script:
+    - cargo doc --locked --no-deps --package melodium-api-types --package melodium-service-api-types --package melodium-api-client --package melodium-service-api-client
+    - cargo doc --locked --no-deps --package melodium-api-types --package melodium-service-api-types --package melodium-api-client --package melodium-service-api-client --features melodium-api-types/typescript,melodium-service-api-types/typescript,melodium-api-client/web,melodium-service-api-client/web
+
 doc:melodium:doc:
   stage: doc
   image: rust:trixie

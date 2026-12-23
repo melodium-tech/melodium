@@ -55,6 +55,28 @@ To contribute code:
 
 ---
 
+## Documenting the API crates
+
+The doc comments of `melodium-api-types`, `melodium-service-api-types`, `melodium-api-client` and `melodium-service-api-client` are their only documentation: rustdoc on docs.rs, the TypeScript definitions of the `typescript` and `web` features, the description of each client method as a tool of the API, and docs.cadence.ci all read them. The same rules apply to every client and types crate built on them.
+
+**Client methods.** In this order, each part only when it applies:
+- First line: one sentence, in the active voice, from the caller's side, ending with a period and followed by a blank `///` line. It must stand alone as a tool description: no type or method name repeated, no "Returns" by habit.
+- Who may call it: the role (Admin, Operators, any member, core staff) or the token (user session, run token, machine token, cluster token, public), as the server checks it.
+- What it changes: costs money, sends an email, cannot be undone, starts something that goes on after the call. A method that only reads says nothing about it.
+- What arguments and the result mean when their types do not say it: units, which id, what `None` or an empty list means, order and paging.
+- Failures a caller can act on, with the HTTP status in parentheses: not found, refused, quota, conflict. No "returns an error on failure".
+- The method to call before or after, when the flow is not obvious, as ``[`Api::method`]``.
+
+**Types.** The type says what the thing is and where it appears. Every field and variant gets a line: units (bytes, millicores, seconds, cents), formats (RFC 3339, ISO codes, purl), what an absent `Option` means, which states are final. Say what serde fixes only when it surprises.
+
+**Modules and crates.** Each module starts with a `//!` paragraph naming the area it covers. A concept is explained once, where it lives (roles and tokens in the client README, errors on `ApiError`), and named elsewhere.
+
+**Style.** Plain English, one to three sentences for most items, no em dash, no marketing words. Describe the contract, never how the server is built (storage, providers' internals, secret handling), and never link to private documents. Every statement is checked against the server; a fact that cannot be established is left out and reported. Comments must read well as JSDoc: name things in backticks (``[`Api::method`]`` reads as code in both), no code blocks in method comments. Comments of enum variants do not reach the TypeScript definitions.
+
+**Checks.** `#![deny(missing_docs)]` fails the build on an undocumented public item; `tests/doc_comments.rs` of each client fails on a method whose first line is not one sentence; the `doc:api:check` job runs `cargo doc` with `RUSTDOCFLAGS="-D warnings"`, with and without the `typescript` and `web` features.
+
+---
+
 ## Testing
 
 Ensure all CI tests pass before submitting an MR.

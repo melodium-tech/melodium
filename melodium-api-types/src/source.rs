@@ -1,3 +1,5 @@
+//! The source a run builds from, and who says so.
+
 use serde::{Deserialize, Serialize};
 
 /// The source a run builds from: a repository, a revision, a reference and a path in it, and who
@@ -18,6 +20,7 @@ pub struct Source {
     /// The program's path in the repository.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Who says so.
     #[serde(default)]
     pub origin: SourceOrigin,
 }
@@ -36,6 +39,7 @@ pub enum SourceOrigin {
     /// The program itself, as declared in its run request: the only origin a request may claim.
     #[default]
     Program,
+    /// An origin this version of the types does not know.
     #[serde(other)]
     Unknown,
 }

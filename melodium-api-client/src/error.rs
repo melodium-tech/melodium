@@ -1,17 +1,30 @@
-/// What a call to the API gives.
+/// What a call to the API gives: its answer, or why it failed.
 pub type ApiResult<T> = std::result::Result<T, ApiError>;
 
 /// Why a call to the API failed.
+///
+/// The API refuses with a status, as [`ApiError::HttpError`]. 403 is what it answers when the
+/// caller may not do what it asks, and also for something that does not exist or that the caller
+/// may not see, so that ids are never confirmed; an expired or revoked session token gives 403
+/// too. 428 asks for a recent check of the second factor, 409 tells a conflict, 429 too many
+/// requests, and 503 a service of the API that is not available for now. Each call says the
+/// statuses it gives that a caller can act on.
 #[derive(Debug)]
 pub enum ApiError {
-    /// The call needs a token and the client has none.
+    /// The call needs a token and the client has none: sign in, or give one with `set_token`.
     NotAuthenticated,
+    /// The address of the call could not be built from the base address of the client and what
+    /// the call was given.
     UrlParseError(url::ParseError),
+    /// No answer came, or it could not be read: the network, TLS, or a body of another shape than
+    /// the call expects.
     HttpClientError(reqwest::Error),
     /// The API answered without a success status. `body` is what it answered, which says why a
     /// request was refused.
     HttpError {
+        /// The status of the answer.
         status: reqwest::StatusCode,
+        /// What it answered, trimmed; absent when it was empty.
         body: Option<String>,
     },
 }

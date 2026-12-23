@@ -1,6 +1,9 @@
+//! Secrets of an organization, their rules and accesses.
+
 use crate::{DateTime, SecretVersionInfo, Uuid};
 use serde::{Deserialize, Serialize};
 
+/// What a secret is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -12,27 +15,36 @@ pub enum SecretUsage {
     Platform,
 }
 
+/// A secret of an organization, without its value: no answer ever holds a value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct Secret {
+    /// The id of the secret.
     pub id: Uuid,
+    /// The organization it belongs to.
     pub organization_id: Uuid,
     /// Path-like, e.g. `prod/db-password`. Not secret: names appear in program dumps, which are
     /// public for public runs.
     pub name: String,
+    /// Its description, absent when it has none.
     pub description: Option<String>,
+    /// What it is for.
     pub usage: SecretUsage,
+    /// Whether public runs may read it.
     pub allow_public_runs: bool,
+    /// When it was created.
     pub added_date: DateTime,
     /// The version runs read, if any.
     pub latest_version: Option<SecretVersionInfo>,
 }
 
+/// The secrets of an organization (`secrets`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SecretList {
+    /// The secrets.
     pub list: Vec<Secret>,
 }
 
@@ -42,7 +54,9 @@ pub struct SecretList {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 pub enum SecretValue {
+    /// A value as text.
     Text(String),
+    /// A binary value, as standard base64.
     Base64(String),
 }
 
@@ -55,36 +69,47 @@ impl core::fmt::Debug for SecretValue {
     }
 }
 
+/// A secret to create, for `secret_create`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct NewSecretRequest {
+    /// Its name: segments of letters, digits, `_`, `.` and `-` separated by `/`.
     pub name: String,
+    /// Its description, if any.
     pub description: Option<String>,
+    /// Its first value, at most 64 KiB.
     pub value: SecretValue,
 }
 
+/// A new value of a secret, for `secret_new_version`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct NewSecretVersionRequest {
+    /// The value, at most 64 KiB.
     pub value: SecretValue,
 }
 
+/// What to change in a secret, for `secret_update`. What is absent stays as it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SecretUpdateRequest {
     /// An empty description removes it.
     pub description: Option<String>,
+    /// Whether public runs may read it.
     pub allow_public_runs: Option<bool>,
 }
 
+/// A rule deciding which runs read and write which secrets of an organization.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SecretRule {
+    /// The id of the rule.
     pub id: Uuid,
+    /// The organization it belongs to.
     pub organization_id: Uuid,
     /// Applies to the secrets named `prefix` or `prefix/...`; empty applies to every secret.
     pub prefix: String,
@@ -92,54 +117,75 @@ pub struct SecretRule {
     pub required_tags: Vec<String>,
     /// Whether runs may write matching secrets.
     pub runs_can_write: bool,
+    /// When it was added.
     pub added_date: DateTime,
 }
 
+/// The rules on the secrets of an organization (`secret_rules`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SecretRuleList {
+    /// The rules.
     pub list: Vec<SecretRule>,
 }
 
+/// A rule to add, for `secret_rule_create`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct NewSecretRuleRequest {
+    /// The secrets it applies to: those named so or under it, every secret when empty.
     pub prefix: String,
+    /// Tags a run, and every run that started it, must hold.
     pub required_tags: Vec<String>,
+    /// Whether runs may write matching secrets.
     pub runs_can_write: bool,
 }
 
+/// What an access to a secret was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 pub enum SecretAccessKind {
+    /// A read of its value.
     Read,
+    /// A write of a new value.
     Write,
+    /// A refusal, with its reason.
     Denied,
 }
 
+/// A read, write or refusal of one secret (`secret_accesses`). Never a value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SecretAccess {
+    /// The id of the access.
     pub id: Uuid,
+    /// The secret.
     pub secret_id: Uuid,
+    /// The version read or written, absent for a refusal.
     pub secret_version_id: Option<Uuid>,
+    /// The run that accessed it, absent when a member did.
     pub execution_run_id: Option<Uuid>,
+    /// The member who accessed it, absent when a run did.
     pub user_id: Option<Uuid>,
+    /// When it happened.
     pub access_date: DateTime,
+    /// What it was.
     pub kind: SecretAccessKind,
     /// Why it was denied, never a value.
     pub reason: Option<String>,
 }
 
+/// Accesses to one secret, the newest first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct SecretAccessList {
+    /// The accesses.
     pub list: Vec<SecretAccess>,
 }
 
@@ -149,18 +195,26 @@ pub struct SecretAccessList {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct NamedSecretAccess {
+    /// The id of the access.
     pub id: Uuid,
+    /// The secret.
     pub secret_id: Uuid,
     /// The secret's name when it was accessed. Several secrets can have had the same name, one
     /// after the other: `secret_id` tells them apart.
     pub secret_name: String,
+    /// What the secret is for.
     pub secret_usage: SecretUsage,
     /// The secret was removed since: its accesses are kept.
     pub secret_removed: bool,
+    /// The version read or written, absent for a refusal.
     pub secret_version_id: Option<Uuid>,
+    /// The run that accessed it, absent when a member did.
     pub execution_run_id: Option<Uuid>,
+    /// The member who accessed it, absent when a run did.
     pub user_id: Option<Uuid>,
+    /// When it happened.
     pub access_date: DateTime,
+    /// What it was.
     pub kind: SecretAccessKind,
     /// Why it was denied, never a value.
     pub reason: Option<String>,
@@ -171,6 +225,7 @@ pub struct NamedSecretAccess {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct RunSecretAccessList {
+    /// The accesses.
     pub list: Vec<NamedSecretAccess>,
     /// The run did more than the list holds: it ends at the 1,000th access.
     #[serde(default)]
@@ -192,6 +247,7 @@ pub struct OrganizationSecretAccessListRequest {
     /// Only accesses at or before this date.
     #[serde(default)]
     pub before: Option<DateTime>,
+    /// Only accesses of this kind.
     #[serde(default)]
     pub kind: Option<SecretAccessKind>,
     /// Only what this run did.
@@ -202,6 +258,7 @@ pub struct OrganizationSecretAccessListRequest {
     pub user_id: Option<Uuid>,
 }
 
+/// Accesses across the secrets of an organization (`organization_secret_accesses`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]

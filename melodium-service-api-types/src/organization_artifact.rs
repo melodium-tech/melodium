@@ -1,3 +1,5 @@
+//! Listing the artifacts of an organization across its runs.
+
 use crate::{Artifact, ArtifactAccess, ArtifactState, DateTime};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +23,7 @@ pub struct OrganizationArtifactListRequest {
     /// Pending and complete artifacts when absent. `deleted` lists the deleted and expired ones.
     #[serde(default)]
     pub state: Option<ArtifactState>,
+    /// Only artifacts with this access.
     #[serde(default)]
     pub access: Option<ArtifactAccess>,
     /// `true` for locked artifacts only, `false` for the others.
@@ -31,6 +34,8 @@ pub struct OrganizationArtifactListRequest {
     pub evidence: Option<bool>,
 }
 
+/// Artifacts of an organization, with the count and size of all that match
+/// (`organization_artifacts`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]

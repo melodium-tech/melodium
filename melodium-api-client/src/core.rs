@@ -1,3 +1,6 @@
+//! The HTTP exchange the clients are built on: the address of the API, the token, and how an
+//! answer becomes a result. The clients of the services wrap [`Core`] with their own calls.
+
 use crate::error::http_error;
 use crate::{ApiError, ApiResult, HttpClient};
 use reqwest::{RequestBuilder, Response, Url};
@@ -9,12 +12,16 @@ use std::sync::{Arc, RwLock};
 /// without one.
 #[derive(Debug)]
 pub struct Core {
+    /// The token sent with the calls that need one, none until set.
     pub token: RwLock<Option<String>>,
+    /// The HTTP client the calls go through.
     pub http_client: Arc<HttpClient>,
+    /// The address of the API that paths are appended to, such as `https://api.melodium.tech/0.1`.
     pub base: String,
 }
 
 impl Core {
+    /// Makes the exchange with the API at `base_url`, without a token.
     pub fn new(http_client: HttpClient, base_url: &str) -> Self {
         Self {
             token: RwLock::new(None),
@@ -23,6 +30,7 @@ impl Core {
         }
     }
 
+    /// Sets the token sent with the calls that need one, replacing the one there was.
     pub fn set_token(&self, token: String) -> ApiResult<()> {
         match self.token.write() {
             Ok(mut stored_token) => *stored_token = Some(token),
@@ -39,6 +47,7 @@ impl Core {
         }
     }
 
+    /// The full address of `path`. Fails with [`ApiError::UrlParseError`] when it is not a URL.
     pub fn url(&self, path: &str) -> ApiResult<Url> {
         Url::parse(&format!("{api_url}{path}", api_url = self.base))
             .map_err(ApiError::UrlParseError)
@@ -59,11 +68,13 @@ impl Core {
         }
     }
 
+    /// A GET without a token, the answer read as JSON.
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> ApiResult<T> {
         let req = self.http_client.get(self.url(path)?);
         Ok(self.answer(req).await?.json().await?)
     }
 
+    /// A GET without a token, with `query` as query parameters, the answer read as JSON.
     pub async fn get_query<T: DeserializeOwned, Q: Serialize>(
         &self,
         path: &str,
@@ -73,6 +84,7 @@ impl Core {
         Ok(self.answer(req).await?.json().await?)
     }
 
+    /// A GET with the token, the answer read as JSON.
     pub async fn get_auth<T: DeserializeOwned>(&self, path: &str) -> ApiResult<T> {
         let req = self.authenticated(self.http_client.get(self.url(path)?))?;
         Ok(self.answer(req).await?.json().await?)
@@ -92,6 +104,7 @@ impl Core {
         }
     }
 
+    /// A GET with the token and `query` as query parameters, the answer read as JSON.
     pub async fn get_auth_query<T: DeserializeOwned, Q: Serialize>(
         &self,
         path: &str,
@@ -132,14 +145,17 @@ impl Core {
         self.answer(req).await
     }
 
+    /// A GET sent with the token when one is set, the answer read as JSON.
     pub async fn get_optional_auth<T: DeserializeOwned>(&self, path: &str) -> ApiResult<T> {
         Ok(self.send_optional_auth(path).await?.json().await?)
     }
 
+    /// A GET sent with the token when one is set, the answer as the server wrote it.
     pub async fn get_optional_auth_text(&self, path: &str) -> ApiResult<String> {
         Ok(self.send_optional_auth(path).await?.text().await?)
     }
 
+    /// A POST of `data` as JSON without a token, the answer read as JSON.
     pub async fn post<S: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -156,6 +172,7 @@ impl Core {
         Ok(())
     }
 
+    /// A POST of `data` as JSON with the token, the answer read as JSON.
     pub async fn post_auth<S: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -171,6 +188,7 @@ impl Core {
         Ok(self.answer(req).await?.text().await?)
     }
 
+    /// A PUT of `data` as JSON with the token, the answer read as JSON.
     pub async fn put_auth<S: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -190,6 +208,7 @@ impl Core {
         Ok(self.answer(req).await?.json().await?)
     }
 
+    /// A PATCH of `data` as JSON with the token, the answer read as JSON.
     pub async fn patch_auth<S: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -199,6 +218,7 @@ impl Core {
         Ok(self.answer(req).await?.json().await?)
     }
 
+    /// A DELETE without a token, with `data` as a JSON body when given, the answer read as JSON.
     pub async fn delete<S: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -211,6 +231,7 @@ impl Core {
         Ok(self.answer(req).await?.json().await?)
     }
 
+    /// A DELETE with the token, with `data` as a JSON body when given, the answer read as JSON.
     pub async fn delete_auth<S: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,

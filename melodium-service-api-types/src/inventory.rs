@@ -1,3 +1,6 @@
+//! The environment inventory of runs, their SBOMs and vulnerability findings, vulnerability
+//! policies and compliance flags.
+
 use crate::{
     Arch, ArtifactEvidence, ArtifactState, CurrencyCode, DateTime, OsFamily, Provider,
     SpawnOfferBoot, StorageRequest, Uuid, VexStatus,
@@ -9,7 +12,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum SbomWanted {
+    /// The system of the machine itself (`machine_image`).
     MachineImage,
+    /// The image of the container of this name (`container:{name}`).
     Container(String),
 }
 
@@ -43,8 +48,11 @@ impl TryFrom<String> for SbomWanted {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct RunInventory {
+    /// The run.
     pub run_id: Uuid,
+    /// Its organization.
     pub organization_id: Uuid,
+    /// Its group.
     pub group_id: Uuid,
     /// When the run started writing its records.
     pub written_date: DateTime,
@@ -52,9 +60,11 @@ pub struct RunInventory {
     pub keep_until: DateTime,
     /// Locked on the bucket until then (Object Lock), none when not yet.
     pub locked_until: Option<DateTime>,
+    /// The machines it ran on.
     pub machines: Vec<InventoryMachine>,
     /// What the machine reported, none without a report.
     pub engine: Option<InventoryEngine>,
+    /// Its containers, with their images.
     pub containers: Vec<InventoryContainer>,
     /// `compliance/inventory.json`, once written.
     pub document: Option<ComplianceDocument>,
@@ -64,6 +74,7 @@ pub struct RunInventory {
     /// vulnerabilities when it ended.
     #[serde(default)]
     pub vulnerabilities: Option<ComplianceDocument>,
+    /// Its evidence artifacts.
     pub evidence: Vec<InventoryEvidence>,
     /// Why its machine was told not to launch it: something it reported was flagged (#148).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -103,7 +114,9 @@ pub enum InventoryListingStage {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InventoryListingSubject {
+    /// The machine.
     Machine,
+    /// One container.
     Container,
     /// The containers left out of the listings.
     Containers,
@@ -119,8 +132,11 @@ pub enum InventoryListingSubject {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InventoryPackageChangeKind {
+    /// Not there before.
     Added,
+    /// No longer there.
     Removed,
+    /// Another version.
     Changed,
     /// A value this version of the types doesn't know.
     #[serde(other)]
@@ -134,8 +150,11 @@ pub enum InventoryPackageChangeKind {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InventorySbomKind {
+    /// The system image of a machine.
     MachineImage,
+    /// A container image.
     ContainerImage,
+    /// An SBOM the run produced, of what it built.
     Evidence,
     /// What the boot of a run added to its images.
     PlatformChanges,
@@ -174,12 +193,15 @@ pub enum InventorySbomSource {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InventoryCoverage {
+    /// Every component can be checked against advisories of its own distribution.
     Exact,
+    /// Components are only checked against upstream advisories, not those of the distribution.
     UpstreamOnly,
     /// Nothing about it can be checked.
     #[default]
     #[serde(rename = "none")]
     Uncovered,
+    /// The distribution is not one the matcher knows.
     UnsupportedDistribution,
     /// A value this version of the types doesn't know.
     #[serde(other)]
@@ -193,12 +215,19 @@ pub enum InventoryCoverage {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InventoryFindingStatus {
+    /// A fixed version exists.
     Fixed,
+    /// Affected, with no fix yet.
     Affected,
+    /// The vendor will not fix it.
     WillNotFix,
+    /// The vendor put the fix off.
     FixDeferred,
+    /// The package is no longer supported.
     EndOfLife,
+    /// The vendor is investigating it.
     UnderInvestigation,
+    /// The vendor says the package is not affected.
     NotAffected,
     /// A value this version of the types doesn't know.
     #[serde(other)]
@@ -210,12 +239,15 @@ pub enum InventoryFindingStatus {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryListing {
+    /// When it was read.
     pub stage: InventoryListingStage,
     /// The container's name, none for the machine itself and for the containers not listed.
     pub container: Option<String>,
+    /// What it is about.
     pub subject: InventoryListingSubject,
     /// False for a container the program started itself: all its packages are `added`.
     pub declared: bool,
+    /// The image it is compared with, absent when unknown.
     pub image: Option<String>,
     /// When the machine sent it, none when it didn't.
     pub collected_date: Option<DateTime>,
@@ -223,6 +255,7 @@ pub struct InventoryListing {
     pub not_compared: Option<String>,
     /// The listings received: the boot sends one of each, more means something else sent some.
     pub reports: u32,
+    /// The packages that changed.
     pub changes: Vec<InventoryPackageChange>,
 }
 
@@ -231,8 +264,11 @@ pub struct InventoryListing {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryPackageChange {
+    /// How it changed.
     pub change: InventoryPackageChangeKind,
+    /// The name of the package.
     pub name: String,
+    /// Its architecture, absent when the listing gives none.
     pub arch: Option<String>,
     /// The version there is now, none when removed.
     pub version: Option<String>,
@@ -245,12 +281,17 @@ pub struct InventoryPackageChange {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventorySbom {
+    /// The id of the SBOM.
     pub id: Uuid,
+    /// What it describes.
     pub kind: InventorySbomKind,
     /// The provider's image id, the container's digest, or `{artifact}/{path}` for evidence.
     pub reference: String,
+    /// Who listed what it holds.
     pub source: InventorySbomSource,
+    /// How well its components can be checked.
     pub coverage: InventoryCoverage,
+    /// Its components.
     pub component_count: u32,
     /// Components with neither purl nor CPE: not checked.
     pub unchecked_count: u32,
@@ -266,8 +307,11 @@ pub struct InventorySbom {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryScan {
+    /// When it was scanned.
     pub scanned_date: DateTime,
+    /// The matcher that scanned it, with its version.
     pub matcher: String,
+    /// The version of the matcher's database, absent when it did not say.
     pub database_version: Option<String>,
     /// The malicious-packages catalog it was matched against (#222), when the matcher said.
     #[serde(default)]
@@ -278,14 +322,23 @@ pub struct InventoryScan {
     pub end_of_life: bool,
     /// Why it failed: no counts then.
     pub error: Option<String>,
+    /// How well the components could be checked.
     pub coverage: InventoryCoverage,
+    /// Critical findings.
     pub critical: u32,
+    /// High findings.
     pub high: u32,
+    /// Medium findings.
     pub medium: u32,
+    /// Low findings.
     pub low: u32,
+    /// Findings of unknown severity.
     pub unknown: u32,
+    /// Findings known to be exploited.
     pub known_exploited: u32,
+    /// Malicious packages.
     pub malicious: u32,
+    /// Findings a VEX statement suppresses.
     pub suppressed: u32,
 }
 
@@ -295,14 +348,23 @@ pub struct InventoryScan {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryFinding {
+    /// The SBOM it is in.
     pub sbom_id: Uuid,
+    /// The vulnerability, as `CVE-...`, `GHSA-...` or `MAL-...`.
     pub vulnerability_id: String,
+    /// The name of the package.
     pub package: String,
+    /// The package as a purl, absent when the SBOM gives none.
     pub purl: Option<String>,
+    /// The version found, absent when unknown.
     pub installed_version: Option<String>,
+    /// The first version that fixes it, absent when there is none.
     pub fixed_version: Option<String>,
+    /// Its severity.
     pub severity: VulnerabilitySeverity,
+    /// Whether it is known to be exploited.
     pub known_exploited: bool,
+    /// Whether the package is malicious.
     pub malicious: bool,
     /// When a scan of the SBOM first found it: later than the build for a product that became
     /// affected after its release.
@@ -322,8 +384,10 @@ pub struct InventoryFinding {
     /// `CWE-787`...
     #[serde(default)]
     pub cwe_ids: Vec<String>,
+    /// When the advisory was published, absent when unknown.
     #[serde(default)]
     pub published_date: Option<DateTime>,
+    /// When it was last changed, absent when unknown.
     #[serde(default)]
     pub last_modified_date: Option<DateTime>,
     /// The sources' own pages about it, to read the advisory where it is published.
@@ -357,7 +421,9 @@ pub struct InventoryEpss {
 pub struct InventoryDataSource {
     /// The matcher's id: `ghsa`, `alpine`, `ubuntu`, `ossf-malicious-packages`...
     pub id: String,
+    /// Its name.
     pub name: String,
+    /// Its site, absent when unknown.
     pub url: Option<String>,
 }
 
@@ -367,12 +433,16 @@ pub struct InventoryDataSource {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[non_exhaustive]
 pub enum CvssVersion {
+    /// CVSS 2.0.
     #[serde(rename = "2.0")]
     V2,
+    /// CVSS 3.0.
     #[serde(rename = "3.0")]
     V3_0,
+    /// CVSS 3.1.
     #[serde(rename = "3.1")]
     V3_1,
+    /// CVSS 4.0.
     #[serde(rename = "4.0")]
     V4,
     /// A value this version of the types doesn't know.
@@ -387,8 +457,11 @@ pub enum CvssVersion {
 pub struct InventoryCvss {
     /// Who rated it: `nvd`, `ghsa`, `redhat`...
     pub source: String,
+    /// The version of CVSS.
     pub version: CvssVersion,
+    /// The base score, 0 to 10, absent when not given.
     pub score: Option<f64>,
+    /// The vector, absent when not given.
     pub vector: Option<String>,
 }
 
@@ -399,6 +472,7 @@ pub struct InventoryCvss {
 pub struct InventoryLink {
     /// The site: `NVD`, `CVE`, `OSV`, `GitHub`, `Ubuntu`, `Debian`, `Alpine`, `Red Hat`, `EUVD`.
     pub name: String,
+    /// The page.
     pub url: String,
 }
 
@@ -408,8 +482,11 @@ pub struct InventoryLink {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct VulnerabilitySource {
+    /// Its id, as findings name it in `data_source`.
     pub id: String,
+    /// Its name.
     pub name: String,
+    /// Its site, absent when unknown.
     pub url: Option<String>,
     /// As stated (`CC-BY-4.0`...); none when no statement was found.
     pub license: Option<String>,
@@ -422,21 +499,27 @@ pub struct VulnerabilitySource {
     pub notice: Option<String>,
 }
 
+/// The sources of vulnerability data (`vulnerability_sources`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct VulnerabilitySourceList {
+    /// The sources.
     pub sources: Vec<VulnerabilitySource>,
 }
 
+/// The VEX statement of the organization that decides a finding.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryVex {
+    /// The statement.
     pub statement_id: Uuid,
     /// OpenVEX's status: `not_affected` and `fixed` suppress.
     pub status: VexStatus,
+    /// Its justification, absent when it gives none.
     pub justification: Option<String>,
+    /// Whether it suppresses the finding.
     pub suppressed: bool,
 }
 
@@ -446,21 +529,27 @@ pub struct InventoryVex {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryFindingsRequest {
+    /// Only the findings of this SBOM.
     #[serde(default)]
     pub sbom: Option<Uuid>,
+    /// How many findings to skip, none when absent.
     #[serde(default)]
     pub offset: Option<u32>,
+    /// How many to give at most, 100 when absent, 1,000 at most.
     #[serde(default)]
     pub limit: Option<u32>,
 }
 
+/// A page of the findings of a run (`run_findings`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryFindingPage {
     /// The run's SBOMs (or the one asked), in order, then by severity, highest first.
     pub findings: Vec<InventoryFinding>,
+    /// The offset of the page.
     pub offset: u32,
+    /// Findings in all pages.
     pub total: u32,
 }
 
@@ -470,6 +559,7 @@ pub struct InventoryFindingPage {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct VulnerabilityIncident {
+    /// The vulnerability.
     pub vulnerability_id: String,
     /// Newest first.
     pub used: Vec<InventoryMatch>,
@@ -486,72 +576,115 @@ pub struct VulnerabilityIncident {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct VulnerabilityExport {
+    /// One entry per run, oldest first.
     pub runs: Vec<VulnerabilityExportRun>,
     /// More than 5,000 runs in the range.
     pub truncated: bool,
 }
 
+/// The SBOMs and findings of one run in an export.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct VulnerabilityExportRun {
+    /// The run.
     pub run_id: Uuid,
+    /// When its records were written.
     pub written_date: DateTime,
+    /// Its SBOMs.
     pub sboms: Vec<InventorySbom>,
+    /// Their findings.
     pub findings: Vec<InventoryFinding>,
 }
 
+/// A machine a run ran on, as its spawn recorded it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryMachine {
+    /// The spawn.
     pub spawn_id: Uuid,
+    /// The provider.
     pub provider: Provider,
+    /// The provider credentials.
     pub credential_id: Uuid,
+    /// Their name.
     pub credential_name: String,
+    /// The provider account, absent when unknown.
     pub account: Option<String>,
+    /// The zone.
     pub zone: String,
+    /// The machine type.
     pub instance_type: String,
+    /// The CPU architecture, absent when unknown.
     pub arch: Option<Arch>,
+    /// Its virtual CPUs.
     pub vcpu: u32,
+    /// Its memory, in megabytes.
     pub memory_mb: u64,
+    /// Its storage, in megabytes.
     pub storage_mb: u64,
+    /// How it got its boot values.
     pub boot_method: SpawnOfferBoot,
+    /// Its id on the provider side.
     pub server_id: String,
+    /// Its addresses.
     pub ip_addresses: Vec<String>,
+    /// Its hourly price, in units of `price_currency`, absent when unknown.
     pub hourly_price: Option<f64>,
+    /// The currency of `hourly_price`, absent with it.
     pub price_currency: Option<CurrencyCode>,
+    /// The attempt it came from, from 1.
     pub spawn_attempt: u16,
+    /// The image asked for.
     pub image_reference: String,
+    /// The label of the image, absent when it has none.
     pub image_label: Option<String>,
     /// The provider's id the image resolved to.
     pub image_id: Option<String>,
+    /// Its operating system, absent when unknown.
     pub os_family: Option<OsFamily>,
+    /// Its distribution, absent when unknown.
     pub os_distribution: Option<String>,
+    /// The version of its system, absent when unknown.
     pub os_version: Option<String>,
+    /// When it was spawned.
     pub spawned_date: DateTime,
+    /// When it was released, absent while it is up.
     pub released_date: Option<DateTime>,
 }
 
+/// The engine that ran a run, as its machine reported it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryEngine {
+    /// Its version, absent when not reported.
     pub version: Option<String>,
+    /// The SHA-256 of its binary, absent when not reported.
     pub sha256: Option<String>,
+    /// Why it could not be read, absent when it could.
     pub error: Option<String>,
+    /// When it was reported.
     pub reported_date: DateTime,
 }
 
+/// A container of a run, as its machine reported it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryContainer {
+    /// Its name.
     pub name: String,
+    /// Its image, as declared.
     pub image: String,
+    /// The digest it was created from, absent when unknown.
     pub digest: Option<String>,
+    /// Other registry digests of its image.
     pub other_digests: Vec<String>,
+    /// Its platform, such as `linux/amd64`, absent when unknown.
     pub platform: Option<String>,
+    /// Why it could not be read, absent when it could.
     pub error: Option<String>,
 }
 
@@ -560,7 +693,9 @@ pub struct InventoryContainer {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ComplianceDocument {
+    /// Its path on the reporting bucket.
     pub path: String,
+    /// Its SHA-256, absent when unknown.
     pub sha256: Option<String>,
     /// Valid an hour; none when the reporting bucket is unavailable.
     pub download: Option<StorageRequest>,
@@ -571,9 +706,13 @@ pub struct ComplianceDocument {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryEvidence {
+    /// The artifact.
     pub artifact_id: Uuid,
+    /// Its name.
     pub name: String,
+    /// What evidence it is.
     pub kind: ArtifactEvidence,
+    /// Where it stands.
     pub state: ArtifactState,
 }
 
@@ -583,22 +722,28 @@ pub struct InventoryEvidence {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryExportRequest {
+    /// Start of the range, included.
     pub from: DateTime,
+    /// End of the range, excluded, after `from`.
     pub to: DateTime,
     /// `json` when absent, or `csv`: one line per run.
     #[serde(default)]
     pub format: Option<InventoryExportFormat>,
 }
 
+/// The form of an export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 pub enum InventoryExportFormat {
+    /// JSON, read by the client methods.
     Json,
+    /// CSV, one line per run or per finding.
     Csv,
 }
 
+/// The inventories of the runs of an organization over a range (`organization_inventory_export`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -632,6 +777,7 @@ pub struct InventorySearchRequest {
     pub cve: Option<String>,
 }
 
+/// The runs that used what was searched (`organization_inventory_search`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -642,11 +788,14 @@ pub struct InventorySearchResult {
     pub truncated: bool,
 }
 
+/// A run that matched a search, a vulnerability or a flag.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct InventoryMatch {
+    /// The run.
     pub run_id: Uuid,
+    /// Its organization.
     pub organization_id: Uuid,
     /// When the run's records were written, none when it has none.
     pub written_date: Option<DateTime>,
@@ -675,14 +824,21 @@ pub enum ComplianceFlagKind {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ComplianceFlag {
+    /// The id of the flag.
     pub id: Uuid,
     /// None: flagged by core staff, for every organization.
     pub organization_id: Option<Uuid>,
+    /// What is flagged.
     pub kind: ComplianceFlagKind,
+    /// The digest, image id or SHA-256 flagged.
     pub value: String,
+    /// Why, as the refused runs show it.
     pub reason: String,
+    /// Who flagged it, absent when the platform did or once their account is removed.
     pub flagged_by_user_id: Option<Uuid>,
+    /// When it was flagged.
     pub flagged_date: DateTime,
+    /// When it was removed, absent while it applies.
     pub removed_date: Option<DateTime>,
     /// Who raised it: a person, the organization's policy, or an advisory (#187).
     #[serde(default)]
@@ -714,10 +870,15 @@ pub enum ComplianceFlagOrigin {
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 pub enum VulnerabilitySeverity {
+    /// Not rated.
     Unknown,
+    /// Low.
     Low,
+    /// Medium.
     Medium,
+    /// High.
     High,
+    /// Critical.
     Critical,
 }
 
@@ -742,13 +903,17 @@ pub enum VulnerabilityPolicyAction {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct VulnerabilityPolicyRequest {
+    /// The least severity a finding must have.
     pub min_severity: VulnerabilitySeverity,
+    /// Only findings known to be exploited.
     #[serde(default)]
     pub known_exploited_only: bool,
+    /// Only findings with a fixed version.
     #[serde(default)]
     pub fix_available: bool,
     /// 0 to 365.
     pub grace_days: u32,
+    /// What to do with the findings that match.
     pub action: VulnerabilityPolicyAction,
     /// Flags machine images and containers whose distribution is no longer supported (#220):
     /// `action` `flag` only.
@@ -760,22 +925,35 @@ pub struct VulnerabilityPolicyRequest {
     pub min_epss: Option<f64>,
 }
 
+/// The vulnerability policy of an organization, as `organization_vulnerability_policy` gives it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct VulnerabilityPolicy {
+    /// The organization.
     pub organization_id: Uuid,
+    /// The least severity a finding must have.
     pub min_severity: VulnerabilitySeverity,
+    /// Only findings known to be exploited.
     pub known_exploited_only: bool,
+    /// Only findings with a fixed version.
     pub fix_available: bool,
+    /// Days a finding must be known before it flags.
     pub grace_days: u32,
+    /// What it does with the findings that match.
     pub action: VulnerabilityPolicyAction,
+    /// The Admin who set it first, absent once their account is removed.
     pub created_by_user_id: Option<Uuid>,
+    /// When it was set first.
     pub created_date: DateTime,
+    /// The Admin who last changed it, absent once their account is removed.
     pub updated_by_user_id: Option<Uuid>,
+    /// When it was last changed.
     pub updated_date: DateTime,
+    /// Whether it flags images whose distribution is no longer supported.
     #[serde(default)]
     pub flag_end_of_life: bool,
+    /// The least EPSS score a finding must have, absent for none.
     #[serde(default)]
     pub min_epss: Option<f64>,
 }
@@ -786,12 +964,15 @@ pub struct VulnerabilityPolicy {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct NewComplianceFlagRequest {
+    /// What is flagged.
     pub kind: ComplianceFlagKind,
+    /// The digest (`sha256:...`), image id or SHA-256 to flag.
     pub value: String,
     /// Shown in the errors of the runs it refuses, 1 to 1,000 characters.
     pub reason: String,
 }
 
+/// The compliance flags that apply to an organization (`organization_inventory_flags`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
@@ -805,6 +986,7 @@ pub struct ComplianceFlagList {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct ComplianceFlagIncident {
+    /// The flag.
     pub flag: ComplianceFlag,
     /// Runs that used it before it was flagged, newest first.
     pub used_before: Vec<InventoryMatch>,

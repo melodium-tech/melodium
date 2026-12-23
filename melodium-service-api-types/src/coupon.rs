@@ -1,3 +1,5 @@
+//! Redeeming a coupon.
+
 use serde::{Deserialize, Serialize};
 
 /// Redeems a coupon for an organization.

@@ -1,3 +1,5 @@
+//! The system a machine must run: an operating system or one image.
+
 use serde::{Deserialize, Serialize};
 
 /// What the worker runs on: an operating system described by its characteristics,
@@ -78,9 +80,12 @@ impl std::fmt::Display for System {
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 pub struct Os {
+    /// Its family.
     pub family: OsFamily,
+    /// The distribution, absent when any suits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distribution: Option<String>,
+    /// The version, absent when any suits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
 }
@@ -98,23 +103,36 @@ impl std::fmt::Display for Os {
     }
 }
 
+/// A family of operating systems.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "typescript", tsify(into_wasm_abi, from_wasm_abi))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum OsFamily {
+    /// Linux.
     Linux,
+    /// Windows.
     Windows,
+    /// macOS.
     Macos,
+    /// FreeBSD.
     Freebsd,
+    /// OpenBSD.
     Openbsd,
+    /// NetBSD.
     Netbsd,
+    /// Solaris.
     Solaris,
+    /// illumos.
     Illumos,
+    /// AIX.
     Aix,
+    /// IBM i.
     Ibmi,
+    /// z/OS.
     Zos,
+    /// A family this version of the types does not know.
     #[serde(other)]
     Unknown,
 }
