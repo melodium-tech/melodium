@@ -146,6 +146,15 @@ impl Api {
         self.core().get_auth_query("/organizations", options).await
     }
 
+    /// Creates an organization, with the logged-in user as its Admin, and gives its id.
+    ///
+    /// Any user, after a recent [`Api::auth_mfa_verify`] when they have a second factor (428 until
+    /// then). A user is Admin of 3 organizations at most (409 otherwise), and `core` is not a type
+    /// to create (403). The organization has no plan: subscribe one, or redeem a coupon.
+    pub async fn organization_create(&self, args: &OrganizationRegistration) -> ApiResult<Uuid> {
+        self.core().post_auth("/organizations", args).await
+    }
+
     /// Gives an organization by its id.
     ///
     /// Members of the organization only, Lambda members included (403 otherwise).
