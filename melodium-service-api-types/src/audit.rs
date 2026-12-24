@@ -90,6 +90,26 @@ pub enum AuditAction {
     PlanSubscribed,
     /// A plan was ended by core staff.
     PlanEnded,
+    /// An organization was created.
+    OrganizationCreated,
+    /// Core staff removed a member's second factor.
+    SecondFactorReset,
+    /// A coupon was created.
+    CouponCreated,
+    /// A coupon was deactivated.
+    CouponDeactivated,
+    /// Core staff resolved a Clever Cloud charge left unsettled.
+    CleverCloudChargeResolved,
+    /// The key sealing the secrets was rotated.
+    SecretStoreKeyRotated,
+    /// The key signing provenance was rotated.
+    ProvenanceKeyRotated,
+    /// An open-source plan application was rejected.
+    OpenSourceApplicationRejected,
+    /// A provider price was added.
+    ProviderPriceAdded,
+    /// A provider billing rule was added.
+    BillingRuleAdded,
     /// An action this version of the types does not know.
     #[serde(other)]
     Unknown,
@@ -134,6 +154,20 @@ pub enum AuditTargetKind {
     CloudAccount,
     /// A plan.
     Plan,
+    /// A coupon.
+    Coupon,
+    /// A Clever Cloud charge.
+    CleverCloudCharge,
+    /// The key sealing the secrets.
+    SecretStoreKey,
+    /// The key signing provenance.
+    ProvenanceKey,
+    /// An open-source plan application.
+    OpenSourceApplication,
+    /// A provider price.
+    ProviderPrice,
+    /// A provider billing rule.
+    BillingRule,
     /// A kind this version of the types does not know.
     #[serde(other)]
     Unknown,
