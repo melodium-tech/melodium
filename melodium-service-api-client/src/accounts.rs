@@ -155,6 +155,67 @@ impl Api {
         self.core().post_auth("/organizations", args).await
     }
 
+    /// Lists the email domains of an organization, with the `TXT` record that proves each.
+    ///
+    /// Admins of the organization, and core staff (403 otherwise).
+    pub async fn organization_domains(&self, id: &Uuid) -> ApiResult<OrganizationDomainList> {
+        self.core()
+            .get_auth(&format!("/organizations/{id}/domains"))
+            .await
+    }
+
+    /// Declares an email domain, to be proved with the `TXT` record the answer gives.
+    ///
+    /// Admins of the organization, after a recent [`Api::auth_mfa_verify`] when they have a second
+    /// factor (428 until then). A public mail provider is refused (403), and a domain already
+    /// declared is 409. Publish the record, then call [`Api::organization_domain_verify`]. A
+    /// verified domain is checked again every day, and suspended after 7 days without its record.
+    /// While an organization has a verified domain, `register_user` only creates accounts for
+    /// its verified domains.
+    pub async fn organization_domain_add(
+        &self,
+        id: &Uuid,
+        request: &OrganizationDomainRequest,
+    ) -> ApiResult<OrganizationDomain> {
+        self.core()
+            .post_auth(&format!("/organizations/{id}/domains"), request)
+            .await
+    }
+
+    /// Looks for the record of a domain now, and gives where it stands.
+    ///
+    /// Admins of the organization (403 otherwise). A domain another organization has verified is
+    /// 409.
+    pub async fn organization_domain_verify(
+        &self,
+        id: &Uuid,
+        domain_id: &Uuid,
+    ) -> ApiResult<OrganizationDomain> {
+        self.core()
+            .post_auth(
+                &format!("/organizations/{id}/domains/{domain_id}/verify"),
+                &(),
+            )
+            .await
+    }
+
+    /// Removes a domain.
+    ///
+    /// Admins of the organization, after a recent [`Api::auth_mfa_verify`] when they have a second
+    /// factor (428 until then).
+    pub async fn organization_domain_remove(
+        &self,
+        id: &Uuid,
+        domain_id: &Uuid,
+    ) -> ApiResult<ApiResponse> {
+        self.core()
+            .delete_auth(
+                &format!("/organizations/{id}/domains/{domain_id}"),
+                None::<()>.as_ref(),
+            )
+            .await
+    }
+
     /// Gives an organization by its id.
     ///
     /// Members of the organization only, Lambda members included (403 otherwise).
