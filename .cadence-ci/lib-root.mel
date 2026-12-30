@@ -4,11 +4,16 @@ use root/pipeline::everyPipeline
 use root/pipeline::fullPipeline
 use root/release::publishRelease
 use std/engine/util::startup
+use std/flow::emit
+use std/flow::stream
+use std/flow::waitBlock
+use std/text/convert/string::toUtf8
 
 /**
   Pipeline of every branch, see `everyPipeline`.
 
-  `release_version` is not used, every entrypoint taking the same arguments.
+  `tests` are the testers to run and `packages` the packages to publish, as space-separated names.
+  `release_version` and `packages` are not used here, every entrypoint taking the same arguments.
 */
 treatment main(
     const gitlab_token: Secret<string> = "env:MELODIUM_SECRET_GITLAB_TOKEN",
@@ -18,6 +23,8 @@ treatment main(
     const gitlab_pipeline_id: string,
     const repository_url: string,
     const release_version: string = "",
+    const tests: string,
+    const packages: string = "",
     const dispatch_location: string = "api"
 )
   model dispatcher: CicdDispatchEngine(location=dispatch_location)
@@ -25,6 +32,7 @@ treatment main(
     startup()
     everyPipeline[cicd=dispatcher](
         gitlab_token=gitlab_token,
+        tests=tests,
         repository_url=repository_url,
         ref=gitlab_ref,
         gitlab_project_id=gitlab_project_id,
@@ -47,6 +55,8 @@ treatment full(
     const gitlab_pipeline_id: string,
     const repository_url: string,
     const release_version: string,
+    const tests: string,
+    const packages: string,
     const dispatch_location: string = "api"
 )
   model dispatcher: CicdDispatchEngine(location=dispatch_location)
@@ -55,6 +65,8 @@ treatment full(
     fullPipeline[cicd=dispatcher](
         gitlab_token=gitlab_token,
         release_version=release_version,
+        tests=tests,
+        packages=packages,
         repository_url=repository_url,
         ref=gitlab_ref,
         gitlab_project_id=gitlab_project_id,
@@ -75,6 +87,8 @@ treatment full(
 /**
   Pipeline of release tags: `full`, then publication of the archives, installers, Debian packages,
   standard reference and package repository, see `publishRelease` for the variables they need.
+
+  `cadence/published` is written once everything is published, for the GitLab job making the release.
 */
 treatment release(
     const gitlab_token: Secret<string> = "env:MELODIUM_SECRET_GITLAB_TOKEN",
@@ -84,6 +98,8 @@ treatment release(
     const gitlab_pipeline_id: string,
     const repository_url: string,
     const release_version: string,
+    const tests: string,
+    const packages: string,
     const dispatch_location: string = "api"
 )
   model dispatcher: CicdDispatchEngine(location=dispatch_location)
@@ -92,6 +108,8 @@ treatment release(
     fullPipeline[cicd=dispatcher](
         gitlab_token=gitlab_token,
         release_version=release_version,
+        tests=tests,
+        packages=packages,
         repository_url=repository_url,
         ref=gitlab_ref,
         gitlab_project_id=gitlab_project_id,
@@ -108,24 +126,39 @@ treatment release(
     fullPipeline.i686_pc_windows_gnu -----------> writeGitlabArtifacts.i686_pc_windows_gnu
     fullPipeline.i686_pc_windows_gnu_testers ---> writeGitlabArtifacts.i686_pc_windows_gnu_testers
 
-    publishZips: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="ZIP", directory="zips", release_version=release_version, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
-    publishInstallers: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="INSTALLERS", directory="installers", release_version=release_version, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
-    publishDeb: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="DEB", directory="deb", release_version=release_version, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
-    publishDoc: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="DOC", directory="reference", release_version=release_version, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
-    publishPackages: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="PACKAGES_REPO", directory="repo", release_version=release_version, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
+    publishZips: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="ZIP", directory="zips", release_version=release_version, repository_url=repository_url, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
+    publishInstallers: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="INSTALLERS", directory="installers", release_version=release_version, repository_url=repository_url, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
+    publishDeb: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="DEB", directory="deb", release_version=release_version, repository_url=repository_url, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
+    publishDoc: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="DOC", directory="reference", release_version=release_version, repository_url=repository_url, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
+    publishPackages: publishRelease[cicd=dispatcher](gitlab_token=gitlab_token, destination="PACKAGES_REPO", directory="repo", release_version=release_version, repository_url=repository_url, ref=gitlab_ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id)
 
     fullPipeline.packages -> publishZips.archive
     fullPipeline.packages -> publishInstallers.archive
     fullPipeline.packages -> publishDeb.archive
-    fullPipeline.packages_completed -> publishZips.trigger
-    fullPipeline.packages_completed -> publishInstallers.trigger
-    fullPipeline.packages_completed -> publishDeb.trigger
+    fullPipeline.packaged -> publishZips.trigger
+    fullPipeline.packaged -> publishInstallers.trigger
+    fullPipeline.packaged -> publishDeb.trigger
 
-    fullPipeline.reference -----------> publishDoc.archive
-    fullPipeline.reference_completed -> publishDoc.trigger
+    fullPipeline.reference -------> publishDoc.archive
+    fullPipeline.reference_built -> publishDoc.trigger
 
-    fullPipeline.repository -----------> publishPackages.archive
-    fullPipeline.repository_completed -> publishPackages.trigger
+    fullPipeline.repository -------> publishPackages.archive
+    fullPipeline.repository_built -> publishPackages.trigger
+
+    zipsAndInstallers: waitBlock<void>()
+    withDeb: waitBlock<void>()
+    withDoc: waitBlock<void>()
+    everything: waitBlock<void>()
+    emitPublished: emit<string>(value=release_version)
+    stream<string>()
+    toUtf8()
+    writePublished: writeLocal(path="cadence/published", create=true)
+
+    publishZips.published -------> zipsAndInstallers.a,awaited -> withDeb.a,awaited -> withDoc.a,awaited -> everything.a,awaited -> emitPublished.trigger,emit -> stream.block,stream -> toUtf8.text,encoded -> writePublished.data
+    publishInstallers.published -> zipsAndInstallers.b
+    publishDeb.published --------> withDeb.b
+    publishDoc.published --------> withDoc.b
+    publishPackages.published ---> everything.b
 }
 
 /**

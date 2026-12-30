@@ -541,6 +541,8 @@ If generating or reviewing Mélodium source code that contains connection declar
 
 ### Migrations
 
+To migrate a whole project CI, or write a pipeline of several jobs, read the [Production CI/CD Pipelines](references/cicd-production.md) guide first.
+
 If you are asked to migrate code from Github Actions, read the specific [Github Actions migration](references/github-migration.md) guide.
 
 If you are asked to migrate code from Gitlab CI, read the specific [Gitlab CI migration](references/gitlab-migration.md) guide.

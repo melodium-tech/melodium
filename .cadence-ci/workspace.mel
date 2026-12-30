@@ -1,0 +1,143 @@
+use cicd/artifact::|evidence
+use cicd/cache::Cache
+use cicd/cache::|cache
+use cicd/runners::CicdDispatchEngine
+use cicd/runners::CicdRunnerEngine
+use cicd/steps::checkVulnerabilities
+use cicd/vulnerability::OnUnavailable
+use cicd/vulnerability::|warn
+use root/status::reportState
+use root/step::buildStep
+use root/step::endRunner
+use root/step::setupBuilder
+use std/data/string_map::StringMap
+use std/data/string_map::|entry
+use std/data/string_map::|map
+use std/flow::one
+use std/flow::uncheck
+use std/flow::waitBlock
+use std/ops/option::|wrap
+use work/resources/arch::|amd64
+use work/vulnerability::|evidence_file
+
+/**
+  Jobs on the whole workspace, one after another on a single worker:
+  - `sbom`: the SBOM of `melodium`, kept as `sbom` evidence of the run;
+  - `vulnerabilities`: the known vulnerabilities api.melodium.tech finds in it, logged as a table;
+  - `unit-tests`: the Rust tests, their output kept as `test_report` evidence;
+  - `doc-api`: the documentation of the API crates, any warning being an error.
+
+  Vulnerabilities do not fail their job, `checkVulnerabilities` being given no `fail_on`: it takes
+  `|wrap<Severity>(|critical())` (`cicd/vulnerability`) to refuse those of critical severity, and
+  the findings that do not apply are excluded with an OpenVEX file given as `vex`.
+
+  A job failing does not prevent the next ones. `finished` is emitted once the worker is not
+  needed anymore, whatever happened.
+*/
+treatment checkWorkspace[cicd: CicdDispatchEngine](
+    const gitlab_token: Secret<string>,
+    var repository_url: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string
+)
+  model runner: CicdRunnerEngine()
+  input trigger: Block<void>
+  output finished: Block<void>
+{
+    setupBuilder[cicd=cicd, runner=runner](
+        gitlab_token=gitlab_token,
+        name="workspace",
+        arch=|amd64(),
+        setup=${{apt-get update
+apt-get install -y libasound2-dev
+cargo install cargo-cyclonedx --version 0.5.10 --locked
+cargo fetch --locked --target x86_64-unknown-linux-gnu}},
+        cache=|wrap<Cache>(|cache(|wrap<string>("data"), "cache", "workspace")),
+        repository_url=repository_url,
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    sbom: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name="sbom",
+        description="Make the SBOM of melodium",
+        // Every platform and the desktop edition, so what any executable has is in it.
+        script=${{cargo cyclonedx --manifest-path melodium/Cargo.toml --format json --spec-version 1.5 --target all --features desktop-edition --no-build-deps --override-filename melodium.cdx
+mv melodium/melodium.cdx.json /mnt/data/out/}},
+        artifacts=[|evidence(|wrap<string>("data"), "out/melodium.cdx.json", "sbom", "sbom")],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    checkVulnerabilities[runner=runner](
+        name="vulnerabilities",
+        sbom=|evidence_file("sbom", "melodium.cdx.json"),
+        on_unavailable=|wrap<OnUnavailable>(|warn()),
+        stop_on_failure=false
+    )
+    reportVulnerabilities: reportState(
+        gitlab_token=gitlab_token,
+        name="vulnerabilities",
+        description="Look for known vulnerabilities in the SBOM",
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    unitTests: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name="unit-tests",
+        description="Rust unit tests",
+        // Full debug information makes each test binary hundreds of megabytes, filling the
+        // disk (the linker then fails with a bus error). Line numbers are kept.
+        variables=|wrap<StringMap>(|map([|entry("CARGO_PROFILE_DEV_DEBUG", "line-tables-only")])),
+        script="cargo test --locked --verbose 2>&1 | tee /mnt/data/out/unit-tests.txt",
+        artifacts=[|evidence(|wrap<string>("data"), "out/unit-tests.txt", "unit-tests", "test_report")],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    docApi: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name="doc-api",
+        description="Check the documentation of the API crates",
+        variables=|wrap<StringMap>(|map([|entry("RUSTDOCFLAGS", "-D warnings")])),
+        script=${{rm -rf target
+cargo doc --locked --no-deps --package melodium-api-types --package melodium-service-api-types --package melodium-api-client --package melodium-service-api-client
+cargo doc --locked --no-deps --package melodium-api-types --package melodium-service-api-types --package melodium-api-client --package melodium-service-api-client --features melodium-api-types/typescript,melodium-service-api-types/typescript,melodium-api-client/web,melodium-service-api-client/web}},
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+
+    Self.trigger -> setupBuilder.trigger
+    Self.trigger -> sbom.pending
+    Self.trigger -> reportVulnerabilities.pending
+    Self.trigger -> unitTests.pending
+    Self.trigger -> docApi.pending
+
+    // Without SBOM, there are no vulnerabilities to look for, and the unit tests are next.
+    noSbom: uncheck<void>()
+    sbomFailed: waitBlock<void>()
+    testNow: one<void>()
+
+    // `checkVulnerabilities` also gives `finished` when it is never triggered.
+    checked: waitBlock<void>()
+
+    setupBuilder.ready -> sbom.trigger,success -> checkVulnerabilities.trigger,finished -> checked.a,awaited -> testNow.a,value -> unitTests.trigger,finished -> docApi.trigger
+                          sbom.success ------------------------------------------------> checked.b
+                          sbom.success ---------> noSbom.value,uncheck -> sbomFailed.a,awaited -> testNow.b
+                          sbom.finished --------------------------------> sbomFailed.b
+                          sbom.success ---------> reportVulnerabilities.running
+    checkVulnerabilities.passed ----------------> reportVulnerabilities.success
+
+    endRunner[runner=runner]()
+    docApi.finished -> endRunner.done,ended -> Self.finished
+}

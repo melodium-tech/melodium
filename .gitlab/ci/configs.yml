@@ -1,7 +1,7 @@
 
 .build-release:
   rules:
-    - if: $CADENCE_FULL == "true"
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
       when: never
     - if: $BUILD_RELEASE == "true"
       allow_failure: true
@@ -13,33 +13,33 @@
 .build-testers:
   needs: []
   rules:
-    - if: $CADENCE_FULL == "true"
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
       when: never
-    - if: $CI_COMMIT_REF_NAME == "master"
+    #- if: $CI_COMMIT_REF_NAME == "master"
     - if: $TEST == "true"
     - if: ( $CI_COMMIT_TAG )
 
 .run-tests:
   rules:
-    - if: $CADENCE_FULL == "true"
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
       when: never
-    - if: $CI_COMMIT_REF_NAME == "master"
+    #- if: $CI_COMMIT_REF_NAME == "master"
     - if: $TEST == "true"
       allow_failure: true
     - if: ( $CI_COMMIT_TAG )
 
 .check-builds:
   rules:
-    - if: $CADENCE_FULL == "true"
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
       when: never
-    - if: $CI_COMMIT_REF_NAME == "master"
+    #- if: $CI_COMMIT_REF_NAME == "master"
     - if: $CHECK == "true"
 
 .build-packages:
   rules:
-    - if: $CADENCE_FULL == "true"
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
       when: never
-    - if: $CI_COMMIT_REF_NAME == "master"
+    #- if: $CI_COMMIT_REF_NAME == "master"
     - if: $BUILD_PACKAGES == "true"
       allow_failure: true
     - if: $RELEASE_PACKAGES == "true"
@@ -47,5 +47,7 @@
 
 .release-packages:
   rules:
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
+      when: never
     - if: $RELEASE_PACKAGES == "true"
     - if: ( $CI_COMMIT_TAG )

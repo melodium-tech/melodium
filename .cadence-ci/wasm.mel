@@ -1,0 +1,99 @@
+use cicd/artifact::|artifact_file
+use cicd/cache::Cache
+use cicd/cache::|cache
+use cicd/runners::CicdDispatchEngine
+use cicd/runners::CicdRunnerEngine
+use root/step::buildStep
+use root/step::endRunner
+use root/step::setupBuilder
+use std/data/string_map::|entry
+use std/data/string_map::|map
+use std/ops/option::|wrap
+use std/text/compose::|format
+use work/resources/arch::|amd64
+
+/**
+  WebAssembly jobs, one after another on a single worker:
+  - `check-wasm32-unknown-unknown`: the WebAssembly edition and the browser bindings of the API crates;
+  - `packages-repository`: the plugins of `packages` (space-separated names, without `-mel`) and
+    their repository, given as `repo.tar.gz` through `repository`.
+
+  A package failing to build gets an empty file, as in the GitLab job.
+*/
+treatment buildWasm[cicd: CicdDispatchEngine](
+    const gitlab_token: Secret<string>,
+    var packages: string,
+    var repository_url: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string
+)
+  model runner: CicdRunnerEngine()
+  input trigger: Block<void>
+  output repository: Stream<byte>
+  output repository_built: Block<void>
+{
+    setupBuilder[cicd=cicd, runner=runner](
+        gitlab_token=gitlab_token,
+        name="wasm32-unknown-unknown",
+        arch=|amd64(),
+        setup=${{rustup target add wasm32-unknown-unknown
+cargo fetch --locked}},
+        cache=|wrap<Cache>(|cache(|wrap<string>("data"), "cache", "target-wasm32-unknown-unknown")),
+        repository_url=repository_url,
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    check: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name="check-wasm32-unknown-unknown",
+        description="Check WebAssembly edition",
+        environment="export CARGO_BUILD_TARGET=wasm32-unknown-unknown",
+        script=${{cargo check --package melodium --locked --no-default-features --features webassembly-edition
+cargo build --package melodium-api-client --locked --features web
+cargo build --package melodium-service-api-client --locked --features web}},
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    buildRepository: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name="packages-repository",
+        description="Build packages repository",
+        script=|format(
+            ${{cargo build --package melodium-repository --features cargo --bin melodium-repository --locked
+WASM=target/wasm32-unknown-unknown/release
+mkdir --parents "$WASM"
+for PACKAGE in {packages}
+do
+  if cargo build --package "$PACKAGE"-mel --target wasm32-unknown-unknown --features plugin,mock --locked --release
+  then
+    echo "$PACKAGE compiled"
+  else
+    echo "$PACKAGE failed"
+    : > "$WASM/$PACKAGE"_mel.wasm
+  fi
+  target/debug/melodium-repository /source/repo "$PACKAGE" /source/libs/"$PACKAGE"-mel/Cargo.toml "wasm32-unknown-unknown:real:$WASM/$PACKAGE""_mel.wasm:$(sha256sum "$WASM/$PACKAGE"_mel.wasm | cut -d ' ' -f 1)"
+done
+tar --create --gzip --file /mnt/data/out/repo.tar.gz repo}},
+            |map([|entry("packages", packages)])
+        ),
+        out_file=|wrap<string>("out/repo.tar.gz"),
+        artifacts=[|artifact_file(|wrap<string>("data"), "out/repo.tar.gz", "packages-repository")],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    endRunner[runner=runner]()
+
+    Self.trigger -> setupBuilder.trigger,ready -> check.trigger,finished -> buildRepository.trigger,finished -> endRunner.done
+    Self.trigger -> check.pending
+    Self.trigger -> buildRepository.pending
+    buildRepository.data ----> Self.repository
+    buildRepository.success -> Self.repository_built
+}

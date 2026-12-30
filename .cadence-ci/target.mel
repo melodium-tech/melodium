@@ -1,0 +1,312 @@
+use cicd/artifact::|artifact_file
+use cicd/cache::Cache
+use cicd/cache::|cache
+use cicd/runners::CicdDispatchEngine
+use cicd/runners::CicdRunnerEngine
+use root/step::buildStep
+use root/step::endRunner
+use root/step::setupBuilder
+use root/test::testTarget
+use std/conv::|to_string
+use std/data/string_map::StringMap
+use std/data/string_map::|entry
+use std/data/string_map::|map
+use std/flow::one
+use std/flow::passBlock
+use std/flow::waitBlock
+use std/ops/bin::|and
+use std/ops/bin::|not
+use std/ops/option::|wrap
+use std/text/compose::|format
+use work/resources/arch::Arch
+
+/**
+  Jobs of `target`, one after another on a single worker, so its toolchain is installed once:
+  - `build-melodium-{target}`: the `melodium` executable, given through `binary`;
+  - `testers-{target}`: the testers and the `.mel` files of `tests`, flattened in the
+    `testers.tar.gz` given through `testers`;
+  - when `complete` is true, `build-melodium-mcp-{target}` for the targets having the `desktop`
+    edition, and `check-{target}`, checking every crate and feature combination.
+
+  A job failing does not prevent the next ones. `setup` installs the toolchain (see
+  `setupBuilder`), `environment` exports the variables it needs. Executables are built with
+  `cargo_args` and `profile`, whose directory has its name, so it cannot be `dev`.
+
+  `finished` is emitted once the worker is not needed anymore, whatever happened, so that another
+  target can take its place.
+*/
+treatment buildTarget[cicd: CicdDispatchEngine](
+    const gitlab_token: Secret<string>,
+    var target: string,
+    var arch: Arch,
+    var setup: string,
+    var environment: string = "",
+    var cargo_args: string = "",
+    var profile: string = "release",
+    var extension: string = "",
+    var testers_args: string = "",
+    var testers_directory: string = "debug",
+    var desktop: bool,
+    var complete: bool = true,
+    var repository_url: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string
+)
+  model runner: CicdRunnerEngine()
+  input trigger: Block<void>
+  output binary: Stream<byte>
+  output built: Block<void>
+  output testers: Stream<byte>
+  output testers_built: Block<void>
+  output finished: Block<void>
+{
+    setupBuilder[cicd=cicd, runner=runner](
+        gitlab_token=gitlab_token,
+        name=target,
+        arch=arch,
+        setup=|format(
+            ${{
+{setup}
+cd /source
+cargo fetch --locked --target {target}
+}},
+            |map([|entry("setup", setup), |entry("target", target)])
+        ),
+        cache=|wrap<Cache>(|cache(|wrap<string>("data"), "cache", |format("target-{target}", |entry("target", target)))),
+        repository_url=repository_url,
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    build: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name=|format("build-melodium-{target}", |entry("target", target)),
+        description=|format("Build melodium for {target}", |entry("target", target)),
+        environment=environment,
+        script=|format(
+            ${{cargo build --package melodium --target {target} {cargo_args} --locked --profile {profile}
+mv target/{target}/{profile}/melodium{extension} /mnt/data/out/}},
+            |map([
+                |entry("target", target),
+                |entry("cargo_args", cargo_args),
+                |entry("profile", profile),
+                |entry("extension", extension)
+            ])
+        ),
+        out_file=|wrap<string>(|format("out/melodium{extension}", |entry("extension", extension))),
+        artifacts=[|artifact_file(|wrap<string>("data"), |format("out/melodium{extension}", |entry("extension", extension)), |format("melodium-{target}", |entry("target", target)))],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    buildTesters: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name=|format("testers-{target}", |entry("target", target)),
+        description=|format("Build testers for {target}", |entry("target", target)),
+        environment=environment,
+        // Debug information is reduced to line numbers, testers going through the engine running
+        // the pipeline.
+        variables=|wrap<StringMap>(|map([|entry("CARGO_PROFILE_DEV_DEBUG", "line-tables-only")])),
+        script=|format(
+            ${{cd tests/testers
+cargo build --locked --target {target} {testers_args}
+mkdir /mnt/data/out/testers
+cp ../*.mel /mnt/data/out/testers/
+find target/{target}/{testers_directory} -maxdepth 1 -type f '(' -name '*.exe' -o -executable ')' -print0 | xargs --null cp --target-directory /mnt/data/out/testers
+tar --create --gzip --file /mnt/data/out/testers.tar.gz --directory /mnt/data/out/testers .
+rm -r /mnt/data/out/testers target}},
+            |map([
+                |entry("target", target),
+                |entry("testers_args", testers_args),
+                |entry("testers_directory", testers_directory)
+            ])
+        ),
+        out_file=|wrap<string>("out/testers.tar.gz"),
+        artifacts=[|artifact_file(|wrap<string>("data"), "out/testers.tar.gz", |format("testers-{target}", |entry("target", target)))],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    buildMcp: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name=|format("build-melodium-mcp-{target}", |entry("target", target)),
+        description=|format("Build melodium-mcp for {target}", |entry("target", target)),
+        environment=environment,
+        script=|format(
+            ${{cargo build --package melodium-mcp --target {target} --locked --profile {profile}
+mv target/{target}/{profile}/melodium-mcp{extension} /mnt/data/out/}},
+            |map([
+                |entry("target", target),
+                |entry("profile", profile),
+                |entry("extension", extension)
+            ])
+        ),
+        artifacts=[|artifact_file(|wrap<string>("data"), |format("out/melodium-mcp{extension}", |entry("extension", extension)), |format("melodium-mcp-{target}", |entry("target", target)))],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    check: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name=|format("check-{target}", |entry("target", target)),
+        description=|format("Check crates for {target}", |entry("target", target)),
+        environment=environment,
+        variables=|wrap<StringMap>(|map([
+            |entry("CARGO_BUILD_TARGET", target),
+            |entry("DESKTOP", |to_string<bool>(desktop))
+        ])),
+        // Same combinations as `.gitlab/ci/checks.yml`.
+        script=${{rm -rf target
+cargo check --package melodium-certs --locked
+cargo check --package melodium-common --locked
+cargo check --package melodium-macro --locked
+cargo check --package melodium-core --locked
+cargo check --package melodium-core --locked --features doc
+cargo check --package melodium-lang --locked
+cargo check --package melodium-lang --locked --features restitution
+cargo check --package melodium-share --locked
+cargo check --package melodium-api-types --locked
+cargo check --package melodium-api-types --locked --features typescript
+cargo check --package melodium-api-web-macro --locked
+cargo check --package melodium-api-client --locked
+cargo check --package melodium-api-client --locked --features web
+cargo check --package melodium-service-api-types --locked
+cargo check --package melodium-service-api-types --locked --features typescript
+cargo check --package melodium-service-api-client --locked
+cargo check --package melodium-service-api-client --locked --features web
+cargo check --package melodium-distribution --locked
+cargo check --package melodium-doc --locked
+cargo check --package melodium-engine --locked
+cargo check --package melodium-engine --locked --features doc
+cargo check --package melodium-repository --locked
+cargo check --package melodium-repository --locked --features network
+cargo check --package melodium-repository --locked --features cargo
+cargo check --package melodium-loader --locked --no-default-features
+cargo check --package melodium-loader --locked --no-default-features --features filesystem
+cargo check --package melodium-loader --locked --no-default-features --features network
+cargo check --package melodium-loader --locked --no-default-features --features jeu
+cargo check --package melodium-loader --locked --no-default-features --features script
+cargo check --package melodium-loader --locked --no-default-features --features jeu,script
+cargo check --package melodium-loader --locked --no-default-features --features filesystem,jeu,script
+cargo check --package melodium-loader --locked --no-default-features --features network,jeu,script
+cargo check --package melodium-loader --locked --no-default-features --features filesystem,network,jeu,script
+cargo check --package melodium --locked --no-default-features --features cli,distribution,std-mel/real,net-mel/real,fs-mel/real,process-mel/real
+cargo check --package melodium --locked --no-default-features --features cli,jeu,std-mel/real
+cargo check --package melodium --locked --no-default-features --features cli,jeu,fs,distribution,std-mel/real,net-mel/real,fs-mel/real,process-mel/real
+cargo check --package melodium --locked --no-default-features --features cli,jeu,fs,network,distribution,std-mel/real
+cargo check --package melodium --locked --no-default-features --features cli,jeu,fs,network,text,javascript,distribution,std-mel/real
+cargo check --package melodium --locked --no-default-features --features std-mel/real
+if [ "$DESKTOP" = "true" ]
+then
+  cargo check --package melodium --locked --no-default-features --features desktop-edition
+  cargo check --package melodium-mcp --locked
+fi
+cargo check --package melodium --locked}},
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+
+    withMcp: passBlock<void>(cond=|and<bool>(complete, desktop))
+    withoutMcp: passBlock<void>(cond=|and<bool>(complete, |not<bool>(desktop)))
+    withoutChecks: passBlock<void>(cond=|not<bool>(complete))
+    checkNow: one<void>()
+
+    setupBuilder.ready -> build.trigger,finished -> buildTesters.trigger
+    buildTesters.finished -> withMcp.block,passed -> buildMcp.trigger,finished -> checkNow.a,value -> check.trigger
+    buildTesters.finished -> withoutMcp.block,passed ---------------------------> checkNow.b
+    buildTesters.finished -> withoutChecks.block
+
+    pendingMcp: passBlock<void>(cond=|and<bool>(complete, desktop))
+    pendingCheck: passBlock<void>(cond=complete)
+
+    Self.trigger -> setupBuilder.trigger
+    Self.trigger -> build.pending
+    Self.trigger -> buildTesters.pending
+    Self.trigger -> pendingMcp.block,passed ---> buildMcp.pending
+    Self.trigger -> pendingCheck.block,passed -> check.pending
+
+    build.data -----------> Self.binary
+    build.success --------> Self.built
+    buildTesters.data ----> Self.testers
+    buildTesters.success -> Self.testers_built
+
+    ended: one<void>()
+    endRunner[runner=runner]()
+
+    check.finished -------> ended.a,value -> endRunner.done,ended -> Self.finished
+    withoutChecks.passed -> ended.b
+}
+
+/**
+  Jobs of `target` (see `buildTarget`), then the testers run on a worker of `test_arch` (see `testTarget`).
+*/
+treatment buildAndTestTarget[cicd: CicdDispatchEngine](
+    const gitlab_token: Secret<string>,
+    var target: string,
+    var arch: Arch,
+    var setup: string,
+    var environment: string = "",
+    var cargo_args: string = "",
+    var desktop: bool,
+    var complete: bool = true,
+    var tests: string,
+    var test_arch: Arch,
+    var test_image: string,
+    var test_setup: string,
+    var repository_url: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string
+)
+  input trigger: Block<void>
+  output binary: Stream<byte>
+  output built: Block<void>
+  output finished: Block<void>
+{
+    buildTarget[cicd=cicd](
+        gitlab_token=gitlab_token,
+        target=target,
+        arch=arch,
+        setup=setup,
+        environment=environment,
+        cargo_args=cargo_args,
+        desktop=desktop,
+        complete=complete,
+        repository_url=repository_url,
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    testTarget[cicd=cicd](
+        gitlab_token=gitlab_token,
+        target=target,
+        arch=test_arch,
+        image=test_image,
+        setup=test_setup,
+        tests=tests,
+        repository_url=repository_url,
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    testable: waitBlock<void>()
+
+    Self.trigger -> buildTarget.trigger,binary -> testTarget.binary
+                    buildTarget.testers --------> testTarget.testers
+                    buildTarget.built ----------> testable.a,awaited -> testTarget.trigger
+                    buildTarget.testers_built --> testable.b
+                    buildTarget.binary ---------> Self.binary
+                    buildTarget.built ----------> Self.built
+                    buildTarget.finished -------> Self.finished
+}

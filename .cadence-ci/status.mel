@@ -1,0 +1,183 @@
+use cicd/services/gitlab::StepState
+use cicd/services/gitlab::|failed
+use cicd/services/gitlab::|pending
+use cicd/services/gitlab::|running
+use cicd/services/gitlab::|success
+use http/client/util::post
+use http/status::HttpStatus
+use http/status::|ok
+use http/status::|status
+use json::Json
+use json::|to_json
+use json/value::|null
+use std/conv::toString
+use std/conv::|to_string
+use std/data/map::Map
+use std/data/map::|entry as |secret_entry
+use std/data/map::|map as |secret_map
+use std/data/string_map::StringMap
+use std/data/string_map::|entry
+use std/data/string_map::|map
+use std/engine::|group_id
+use std/engine::|run_id
+use std/engine/log::logError
+use std/engine/log::logErrorMessage
+use std/engine/log::logInfos
+use std/flow::emit
+use std/flow::filterBlock
+use std/flow::one
+use std/flow::releaseBlock
+use std/flow::stream
+use std/flow::uncheck
+use std/flow::waitBlock
+use std/ops/block::equalTo
+use std/ops/option::|unwrap_or
+use std/ops/option::|wrap
+use std/text/compose::|format
+use std/text/convert/string::fromUtf8
+use std/text/convert/string::toUtf8
+use work/distant::|default_api_url
+
+/**
+  Reports a step to GitLab as the commit status `name`, from `pending` to its final state.
+
+  The step is a success once `success` is received, and a failure as soon as `success` is closed
+  without anything: whatever goes wrong, the worker not being set up included, the status gets a
+  final state. Nothing is reported for a step whose `pending` is never received.
+
+  `cicd/services::setServiceState` holds final states back until `running` is reported, which never
+  happens for a worker that cannot be set up, and does not send again the states GitLab refuses.
+*/
+treatment reportState(
+    const gitlab_token: Secret<string>,
+    var name: string,
+    var description: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string,
+    var gitlab_root_url: string = "https://gitlab.com/api/v4"
+)
+  input pending: Block<void>
+  input running: Block<void>
+  input success: Block<void>
+{
+    postPending: postState(gitlab_token=gitlab_token, state=|pending(), name=name, description=description, ref=ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id, gitlab_root_url=gitlab_root_url)
+    postRunning: postState(gitlab_token=gitlab_token, state=|running(), name=name, description=description, ref=ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id, gitlab_root_url=gitlab_root_url)
+    postSuccess: postState(gitlab_token=gitlab_token, state=|success(), name=name, description=description, ref=ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id, gitlab_root_url=gitlab_root_url)
+    postFailed: postState(gitlab_token=gitlab_token, state=|failed(), name=name, description=description, ref=ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id, gitlab_root_url=gitlab_root_url)
+
+    failure: uncheck<void>()
+    runningOrFailure: one<void>()
+    releaseRunning: releaseBlock<void>()
+    releaseSuccess: releaseBlock<void>()
+    releaseFailure: releaseBlock<void>()
+
+    Self.pending -> postPending.trigger,settled -> releaseRunning.leverage
+    Self.running -> runningOrFailure.a,value ----> releaseRunning.data,released -> postRunning.trigger
+    Self.success -> failure.value,uncheck -------> runningOrFailure.b
+
+    postRunning.settled -> releaseSuccess.leverage
+    postRunning.settled -> releaseFailure.leverage
+    Self.success --------> releaseSuccess.data,released -> postSuccess.trigger
+    failure.uncheck -----> releaseFailure.data,released -> postFailed.trigger
+}
+
+/**
+  Posts a commit status to GitLab, again while GitLab answers `409`, three times at most.
+
+  GitLab gives `409` when other statuses of the same commit are being updated, after having waited
+  about ten seconds by itself, and tells to send the request again. `settled` is emitted once done.
+*/
+treatment postState(
+    const gitlab_token: Secret<string>,
+    var state: StepState,
+    var name: string,
+    var description: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string,
+    var gitlab_root_url: string = "https://gitlab.com/api/v4"
+)
+  input trigger: Block<void>
+  output settled: Block<void>
+{
+    first: postStateOnce(gitlab_token=gitlab_token, state=state, name=name, description=description, ref=ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id, gitlab_root_url=gitlab_root_url)
+    second: postStateOnce(gitlab_token=gitlab_token, state=state, name=name, description=description, ref=ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id, gitlab_root_url=gitlab_root_url)
+    third: postStateOnce(gitlab_token=gitlab_token, state=state, name=name, description=description, ref=ref, gitlab_project_id=gitlab_project_id, gitlab_sha=gitlab_sha, gitlab_pipeline_id=gitlab_pipeline_id, gitlab_root_url=gitlab_root_url)
+    logLost: logErrorMessage(label="GitLab API", message=|format("State `{state}` of `{name}` not reported, GitLab being busy", |map([|entry("state", |to_string<StepState>(state)), |entry("name", name)])))
+    settledEarly: one<void>()
+    settledLate: one<void>()
+    settledOnce: one<void>()
+
+    Self.trigger -> first.trigger,conflict -> second.trigger,conflict -> third.trigger,conflict -> logLost.trigger
+    first.settled --> settledEarly.a,value -> settledOnce.a,value -> Self.settled
+    second.settled -> settledEarly.b
+    third.settled --> settledLate.a,value --> settledOnce.b
+    third.conflict -> settledLate.b
+}
+
+/**
+  Posts a commit status to GitLab, `conflict` being emitted if GitLab answers `409`, `settled` in any other case.
+*/
+treatment postStateOnce(
+    const gitlab_token: Secret<string>,
+    var state: StepState,
+    var name: string,
+    var description: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string,
+    var gitlab_root_url: string = "https://gitlab.com/api/v4"
+)
+  input trigger: Block<void>
+  output conflict: Block<void>
+  output settled: Block<void>
+{
+    body: emit<Json>(value=|unwrap_or<Json>(|to_json(|format(
+        "{{\"state\": \"{state}\", \"ref\": \"{ref}\", \"pipeline_id\": \"{pipeline_id}\", \"name\": \"{name}\", \"description\": \"{description}\", \"target_url\": \"{api_url}/execution/report/dashboard/{group_id}/{run_id}\"}}",
+        |map([
+            |entry("state", |to_string<StepState>(state)),
+            |entry("ref", ref),
+            |entry("pipeline_id", gitlab_pipeline_id),
+            |entry("name", name),
+            |entry("description", description),
+            |entry("api_url", |default_api_url()),
+            |entry("group_id", |group_id()),
+            |entry("run_id", |run_id())
+        ])
+    )), |null()))
+    stream<Json>()
+    toString<Json>()
+    toUtf8()
+    post(
+        url=|format("{root_url}/projects/{project_id}/statuses/{sha}", |map([
+            |entry("root_url", gitlab_root_url),
+            |entry("project_id", gitlab_project_id),
+            |entry("sha", gitlab_sha)
+        ])),
+        headers=|wrap<StringMap>(|map([|entry("Content-Type", "application/json")])),
+        secret_headers=|wrap<Map>(|secret_map([|secret_entry<Secret<string>>("PRIVATE-TOKEN", gitlab_token)]))
+    )
+    fromUtf8()
+    logInfos(label="GitLab API")
+    logError(label="GitLab API")
+
+    Self.trigger -> body.trigger,emit -> stream.block,stream -> toString.value,into -> toUtf8.text,encoded -> post.data,data -> fromUtf8.encoded,text -> logInfos.messages
+    post.error -> logError.message
+
+    isConflict: equalTo<HttpStatus>(value=|unwrap_or<HttpStatus>(|status(409), |ok()))
+    conflictOrNot: filterBlock<void>()
+    noAnswer: uncheck<HttpStatus>()
+    finishedWithoutAnswer: waitBlock<void>()
+    settledOnce: one<void>()
+
+    post.finished -> conflictOrNot.value,accepted -> Self.conflict
+    post.status ---> isConflict.data,result -------> conflictOrNot.select
+    conflictOrNot.rejected ------------------------> settledOnce.a,value -> Self.settled
+
+    post.status ---> noAnswer.value,uncheck -> finishedWithoutAnswer.a,awaited -> settledOnce.b
+    post.finished ---------------------------> finishedWithoutAnswer.b
+}

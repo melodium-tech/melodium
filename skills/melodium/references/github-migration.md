@@ -1,6 +1,6 @@
 # GitHub Actions Migration Reference
 
-This reference covers the patterns, treatments, and data types needed to migrate GitHub Actions CI workflows to Mélodium using the `cicd` package.
+This reference covers the patterns, treatments, and data types needed to migrate GitHub Actions CI workflows to Mélodium using the `cicd` package. For a whole project CI, read [Production CI/CD Pipelines](cicd-production.md) first.
 
 ---
 
@@ -281,7 +281,7 @@ For steps that run directly on the Mélodium engine host (equivalent to `runs-on
 ```mel
 localStep(
     name="lint",
-    commands=[|raw_commands("cargo clippy -- -D warnings")],
+    commands=|raw_commands(["cargo clippy -- -D warnings"]),
     report=true,
     github=true,
     github_token=github_token,
@@ -478,9 +478,10 @@ treatment buildJob[dispatcher: CicdDispatchEngine](
 
     Self.trigger -> prepare.trigger,ready -> checkout.trigger,completed -> build.trigger,completed -> test.trigger
     test.completed -> result.trigger_release
-    test.failed -> oneFailed.a
-    build.failed -> oneFailed.b
-    checkout.failed -> oneFailed.c
+    checkout.failed -> oneFailed.a
+    buildOrTestFailed: one<void>()
+    build.failed ----> buildOrTestFailed.a,value -> oneFailed.b
+    test.failed -----> buildOrTestFailed.b
 
     result.success -> Self.success
     result.failure -> Self.failure
@@ -575,9 +576,9 @@ Not every system can be spawned by every provider: a request nobody can satisfy 
 
 For custom runner configurations, use `stepOn` directly instead of `simpleStep`:
 
-```mel
-runner: CicdRunnerEngine()
+`runner` is a model, declared in the prelude of the treatment with `model runner: CicdRunnerEngine()`.
 
+```mel
 setupRunner[dispatcher=dispatcher, runner=runner](
     name="my-runner",
     cpu=1000,
@@ -610,7 +611,7 @@ use process/command::|raw_commands
 
 commands=[
     |command("cargo", ["build", "--release"]),
-    |raw_commands("echo done && ls -la"),
+    |command("sh", ["-c", "echo done && ls -la"]),
 ]
 ```
 
@@ -647,7 +648,12 @@ cellLinuxNightly: simpleStep[dispatcher=dispatcher](name="test-linux-nightly", i
 cellMacStable: localStep(name="test-mac-stable", ...)
 cellMacNightly: localStep(name="test-mac-nightly", ...)
 
-oneComplete: one<void>()
+// waitBlock emits once both inputs are received, one emits on the first
+linuxComplete: waitBlock<void>()
+macComplete: waitBlock<void>()
+allComplete: waitBlock<void>()
+linuxFailed: one<void>()
+macFailed: one<void>()
 oneFailed: one<void>()
 
 Self.trigger -> cellLinuxStable.trigger
@@ -655,18 +661,15 @@ Self.trigger -> cellLinuxNightly.trigger
 Self.trigger -> cellMacStable.trigger
 Self.trigger -> cellMacNightly.trigger
 
-cellLinuxStable.success ---> oneComplete.a
-cellLinuxNightly.success --> oneComplete.b
-cellMacStable.success -----> oneComplete.c
-cellMacNightly.success ----> oneComplete.d
+cellLinuxStable.success ---> linuxComplete.a,awaited -> allComplete.a,awaited -> Self.success
+cellLinuxNightly.success --> linuxComplete.b
+cellMacStable.success -----> macComplete.a,awaited ---> allComplete.b
+cellMacNightly.success ----> macComplete.b
 
-cellLinuxStable.failed ----> oneFailed.a
-cellLinuxNightly.failed ---> oneFailed.b
-cellMacStable.failed ------> oneFailed.c
-cellMacNightly.failed -----> oneFailed.d
-
-oneComplete.value -> Self.success
-oneFailed.value ---> Self.failed
+cellLinuxStable.failed ----> linuxFailed.a,value -> oneFailed.a,value -> Self.failed
+cellLinuxNightly.failed ---> linuxFailed.b
+cellMacStable.failed ------> macFailed.a,value ---> oneFailed.b
+cellMacNightly.failed -----> macFailed.b
 ```
 
 ℹ️ Unlike YAML matrix, Mélodium parallelism is explicit and typed. Each cell can have a different image, resource allocation, or command set — no string interpolation required.
@@ -719,7 +722,7 @@ For `runAction` specifically: `completed` means exit code `0`, `failed` means no
 
 ## What Mélodium makes easier than YAML
 
-**True parallelism without matrix syntax.** Any number of treatments can share the same `trigger` input. No `strategy.matrix` bookkeeping, no interpolated names, no `fail-fast` flag — just wire outputs to the same `one<void>()` fan-in.
+**True parallelism without matrix syntax.** Any number of treatments can share the same `trigger` input. No `strategy.matrix` bookkeeping, no interpolated names, no `fail-fast` flag — wire outputs to the same `waitBlock<void>()` fan-in.
 
 **Streaming artifacts without upload/download.** The `data: Stream<byte>` output of one step can be piped directly into `simpleStepWithInput.data` of the next. No artifact storage, no size limits imposed by the CI platform, no separate upload/download steps.
 

@@ -1,6 +1,8 @@
 use cicd/runners::CicdDispatchEngine
-use process/command::|command
-use root/step::containerStepWithInput
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::setupRunner
+use root/step::endRunner
+use root/step::reportedStepWithInput
 use std/data/map::Map
 use std/data/map::|entry as |secret_entry
 use std/data/map::|map as |secret_map
@@ -9,8 +11,13 @@ use std/data/string_map::|map
 use std/ops/option::|wrap
 use std/secret::|locate
 use std/text/compose::|format
+use work/resources::|container
+use work/resources::|mount
+use work/resources::|volume
 use work/resources/arch::Arch
 use work/resources/arch::|amd64
+use work/resources/source::Source
+use work/resources/source::|source
 
 /**
   Publishes the `directory` of the archive received through `archive` as `release_version` with rsync.
@@ -24,33 +31,40 @@ treatment publishRelease[cicd: CicdDispatchEngine](
     var destination: string,
     var directory: string,
     var release_version: string,
+    var repository_url: string,
     var ref: string,
     var gitlab_project_id: string,
     var gitlab_sha: string,
     var gitlab_pipeline_id: string
 )
+  model runner: CicdRunnerEngine()
   input trigger: Block<void>
   input archive: Stream<byte>
-  output completed: Block<void>
-  output failed: Block<void>
+  output published: Block<void>
 {
-    publish: containerStepWithInput[cicd=cicd](
+    setupRunner[dispatcher=cicd, runner=runner](
+        name=|format("publish-{directory}", |entry("directory", directory)),
+        cpu=200, memory=500, storage=2500,
+        arch=|wrap<Arch>(|amd64()),
+        volumes=[|volume("data", 2000)],
+        containers=[|container("publish", 500, 500, 7000, |wrap<Arch>(|amd64()), [|mount("data", "/mnt/data")], "debian:trixie", _)],
+        tags=[|format("name=publish-{directory}", |entry("directory", directory))],
+        source=|wrap<Source>(|source(repository_url, gitlab_sha, ref, ".cadence-ci"))
+    )
+    publish: reportedStepWithInput[runner=runner](
         gitlab_token=gitlab_token,
         name=|format("publish-{directory}", |entry("directory", directory)),
         description=|format("Publish {directory} of release {release_version}", |map([|entry("directory", directory), |entry("release_version", release_version)])),
-        image="debian:trixie",
-        arch=|wrap<Arch>(|amd64()),
-        storage=20000,
-        data_storage=2000,
+        container="publish",
         secret_variables=|wrap<Map>(|secret_map([
             |secret_entry<Option<Secret<string>>>("PUBLISH_SERVER", |locate<string>(|format("env:MELODIUM_SECRET_{destination}_RELEASE_PUBLISH_SERVER", |entry("destination", destination)), "publish_server", "value", false)),
             |secret_entry<Option<Secret<string>>>("PUBLISH_USER", |locate<string>(|format("env:MELODIUM_SECRET_{destination}_RELEASE_PUBLISH_USER", |entry("destination", destination)), "publish_user", "value", false)),
             |secret_entry<Option<Secret<string>>>("PUBLISH_DIRECTORY", |locate<string>(|format("env:MELODIUM_SECRET_{destination}_RELEASE_PUBLISH_DIRECTORY", |entry("destination", destination)), "publish_directory", "value", false)),
             |secret_entry<Option<Secret<string>>>("SSHPASS", |locate<string>(|format("env:MELODIUM_SECRET_{destination}_RELEASE_PUBLISH_PASSWORD", |entry("destination", destination)), "publish_password", "value", false))
         ])),
-        commands=[
-            |command("sh", ["-c", |format(
-                ${{set -ex
+        script=|format(
+            ${{set -e
+export TAR_OPTIONS=--no-same-owner
 apt-get update
 apt-get install -y rsync sshpass openssh-client
 mkdir /publish
@@ -60,21 +74,21 @@ mv "{directory}" "{release_version}"
 mkdir --parents ~/.ssh
 ssh-keyscan "$PUBLISH_SERVER" >> ~/.ssh/known_hosts
 sshpass -e rsync -a "{release_version}" "$PUBLISH_USER@$PUBLISH_SERVER:$PUBLISH_DIRECTORY"}},
-                |map([
-                    |entry("directory", directory),
-                    |entry("release_version", release_version)
-                ])
-            )])
-        ],
-        in_file="archive",
+            |map([
+                |entry("directory", directory),
+                |entry("release_version", release_version)
+            ])
+        ),
+        in_file=|wrap<string>("archive"),
         ref=ref,
         gitlab_project_id=gitlab_project_id,
         gitlab_sha=gitlab_sha,
         gitlab_pipeline_id=gitlab_pipeline_id
     )
+    endRunner[runner=runner]()
 
-    Self.trigger -> publish.trigger
-    Self.archive -> publish.data
-    publish.completed -> Self.completed
-    publish.failed ----> Self.failed
+    Self.trigger -> setupRunner.trigger,ready -> publish.trigger,success -> Self.published
+                                                 publish.finished --------> endRunner.done
+    Self.trigger ------------------------------> publish.pending
+    Self.archive ------------------------------> publish.data
 }

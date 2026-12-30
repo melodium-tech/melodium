@@ -1,6 +1,6 @@
 # GitLab CI Migration Reference
 
-This reference covers the patterns, treatments, and data types needed to migrate GitLab CI pipelines to Mélodium using the `cicd` package.
+This reference covers the patterns, treatments, and data types needed to migrate GitLab CI pipelines to Mélodium using the `cicd` package. For a whole project CI, read [Production CI/CD Pipelines](cicd-production.md) first.
 
 ---
 
@@ -30,13 +30,15 @@ This reference covers the patterns, treatments, and data types needed to migrate
 | `retry:` | Wrap step in a retry loop treatment |
 | `timeout:` | `max_duration` parameter of `simpleStep` / `setupRunner` |
 | `interruptible: true` | Use `stepOnTerminable` / `simpleStepTerminable` variants |
-| `parallel:` | Multiple parallel treatment instances wired with `one<void>()` fan-in |
+| `parallel:` | Multiple parallel treatment instances wired with `waitBlock<void>()` fan-in |
 | `tags:` | `tags` parameter of `setupRunner` |
 | `resource_group:` | No direct equivalent in current `CicdDispatchEngine` |
 | `environment:` | Deployment protection rules are outside Mélodium scope |
 | `trigger:` | Nest the downstream pipeline treatment call directly |
 | `extends:` / `include:` | Mélodium `use` imports and treatment composition |
 | `coverage:` | Parse coverage from command output within the `commands` list |
+| `artifacts:reports:` | `cicd/artifact::\|evidence` in `artifacts`, kept as evidence of the run |
+| Dependency scanning | An `sbom` evidence, then `cicd/steps::checkVulnerabilities` |
 | Status reporting | `postGitlabState` / `setServiceState` |
 
 ---
@@ -231,7 +233,7 @@ For jobs that run directly on the Mélodium engine host (equivalent to `tags: [s
 ```mel
 localStep(
     name="lint",
-    commands=[|raw_commands("cargo clippy -- -D warnings")],
+    commands=|raw_commands(["cargo clippy -- -D warnings"]),
     report=true,
     gitlab=true,
     gitlab_token=gitlab_token,
@@ -379,7 +381,7 @@ buildStep: simpleStep[dispatcher=dispatcher](
 deployStep: simpleStepWithInput[dispatcher=dispatcher](
     name="deploy",
     image="alpine:latest",
-    commands=[|raw_commands("./deploy.sh")],
+    commands=|raw_commands(["./deploy.sh"]),
     in_file="myapp",
     // ...other params
 )
@@ -400,7 +402,7 @@ For a job equivalent to `allow_failure: true`, connect the downstream trigger to
 optionalStep: simpleStep[dispatcher=dispatcher](
     name="optional-lint",
     image="rust:latest",
-    commands=[|raw_commands("cargo clippy")],
+    commands=|raw_commands(["cargo clippy"]),
     // ...
 )
 
@@ -423,10 +425,11 @@ alwaysStep: simpleStep[dispatcher=dispatcher](
     // ...
 )
 
+oneFailure: one<void>()
 oneAlways: one<void>()
+previousStep.failed ---> oneFailure.a,value -> oneAlways.b
+previousStep.error ----> oneFailure.b
 previousStep.success -> oneAlways.a
-previousStep.failed ---> oneAlways.b
-previousStep.error ----> oneAlways.c
 
 oneAlways.value -> alwaysStep.trigger
 ```
@@ -437,9 +440,9 @@ oneAlways.value -> alwaysStep.trigger
 
 For jobs that need specific container arrangements beyond what `simpleStep` provides, use `setupRunner` + `stepOn` + `stopRunner` directly:
 
-```mel
-runner: CicdRunnerEngine()
+`runner` is a model, declared in the prelude of the treatment with `model runner: CicdRunnerEngine()`.
 
+```mel
 setupRunner[dispatcher=dispatcher, runner=runner](
     name="custom-job",
     cpu=2000,
@@ -457,7 +460,7 @@ setupRunner[dispatcher=dispatcher, runner=runner](
         )
     ],
     service_containers=[
-        |serviceContainer("postgres", "postgres:15", |map([|entry("POSTGRES_PASSWORD", "test")]))
+        |service_container("postgres", 500, 500, 2000, _, [], "postgres:15", _, |wrap<StringMap>(|map([|entry("POSTGRES_PASSWORD", "test")])), _, _)
     ]
 )
 
@@ -480,8 +483,9 @@ stopRunner[runner=runner]()
 
 Self.trigger -> setupRunner.trigger,ready -> stepOn.trigger,finished -> stopRunner.trigger
 stepOn.success -> Self.success
-setupRunner.failed -> Self.failed
-stepOn.failed -------> Self.failed
+oneFailed: one<void>()
+setupRunner.failed -> oneFailed.a,value -> Self.failed
+stepOn.failed ------> oneFailed.b
 ```
 
 ---
@@ -497,9 +501,11 @@ use process/command::|raw_commands
 // Structured command (binary + arguments)
 |command("cargo", ["build", "--release"])
 
-// Shell string (runs through sh -c)
-|raw_commands("echo hello && ls -la /workspace")
+// Shell syntax (&&, pipes, variables, export): call the shell explicitly
+|command("sh", ["-c", "echo hello && ls -la /workspace"])
 ```
+
+`|raw_commands(["cargo build", "cargo test"])` builds the whole list from lines split into words, without any shell: `&&`, pipes and `$VAR` are given as they are to the program. A line that cannot be split gives an empty list, so nothing runs; `|checked_raw_commands` tells it.
 
 Environment variables are `Option<Environment>` built with:
 
@@ -539,7 +545,7 @@ model myDispatcher: CicdDispatchEngine(
 
 ```mel
 use work/resources::|container
-use work/resources::|serviceContainer
+use work/resources::|service_container
 use work/resources::|volume
 use work/resources::|mount
 use work/resources/arch::|arm64
@@ -557,10 +563,16 @@ use work/resources/arch::|arm64
 )
 
 // Service container (equivalent to GitLab services:)
-|serviceContainer(
+|service_container(
     "service-name",
+    500, 500, 2000,  // memory, cpu, storage
+    _,               // Option<Arch>
+    [],              // mounts
     "postgres:15",
-    |map([|entry("POSTGRES_PASSWORD", "secret")])
+    _,               // Option<Secret<string>>: pull secret
+    |wrap<StringMap>(|map([|entry("POSTGRES_DB", "test")])),
+    _,               // Option<Map> of Secret<string>: secret environment
+    _                // Option<Vec<string>>: entrypoint override
 )
 
 // Volume shared between engine and containers
@@ -644,13 +656,13 @@ GitLab CI `before_script` and `after_script` are prepended/appended to the `comm
 // after_script: [echo done]
 
 commands=[
-    |raw_commands("apt-get update && apt-get install -y curl"),
+    |command("sh", ["-c", "apt-get update && apt-get install -y curl"]),
     |command("cargo", ["test"]),
-    |raw_commands("echo done")
+    |command("echo", ["done"])
 ]
 ```
 
-ℹ️ Unlike GitLab CI, `after_script` does not run in a separate shell context — all commands share the same environment. Use `stepOnTerminable` if cleanup on cancellation is required.
+ℹ️ Each command is its own process: a variable exported or a directory entered by one is not seen by the next. They share the container, its files, and the variables given in `variables`. Put lines depending on each other in one `sh -c` script. Use `stepOnTerminable` if cleanup on cancellation is required.
 
 ---
 
@@ -682,20 +694,22 @@ GitLab CI `parallel: N` becomes N explicit parallel treatment instances. Each ge
 ```mel
 // parallel: 3
 
-shard1: simpleStep[dispatcher=dispatcher](name="test-1-3", commands=[|raw_commands("cargo test -- --test-thread=1 shard_1")], ...)
-shard2: simpleStep[dispatcher=dispatcher](name="test-2-3", commands=[|raw_commands("cargo test -- --test-thread=1 shard_2")], ...)
-shard3: simpleStep[dispatcher=dispatcher](name="test-3-3", commands=[|raw_commands("cargo test -- --test-thread=1 shard_3")], ...)
+shard1: simpleStep[dispatcher=dispatcher](name="test-1-3", commands=|raw_commands(["cargo test -- --test-thread=1 shard_1"]), ...)
+shard2: simpleStep[dispatcher=dispatcher](name="test-2-3", commands=|raw_commands(["cargo test -- --test-thread=1 shard_2"]), ...)
+shard3: simpleStep[dispatcher=dispatcher](name="test-3-3", commands=|raw_commands(["cargo test -- --test-thread=1 shard_3"]), ...)
 
-allDone: one<void>()
-shard1.success -> allDone.a
-shard2.success -> allDone.b
-shard3.success -> allDone.c
+// waitBlock emits once both inputs are received, one would emit on the first
+firstTwo: waitBlock<void>()
+allDone: waitBlock<void>()
+shard1.success -> firstTwo.a,awaited -> allDone.a
+shard2.success -> firstTwo.b
+shard3.success -----------------------> allDone.b
 
 Self.trigger -> shard1.trigger
 Self.trigger -> shard2.trigger
 Self.trigger -> shard3.trigger
 
-allDone.value -> Self.success
+allDone.awaited -> Self.success
 ```
 
 ---
@@ -754,7 +768,7 @@ Since treatments are composable, `strategy: depend` is the default behaviour —
 
 **Type-safe variables.** GitLab CI `variables:` are always strings, leading to coercion bugs (`"true"` vs `true`, numeric overflow). Mélodium treatment parameters are typed (`bool`, `u32`, `Option<string>`) and checked at load time. Credentials are `Secret<string>`, revealed only by the elements using them and masked in logs, instead of masked strings anyone can echo.
 
-**`before_script` / `after_script` without isolation surprises.** GitLab runs `after_script` in a fresh shell, which means `export`ed variables from `script:` are invisible. In Mélodium, all commands in a `commands` list share the same environment — there is no hidden shell boundary.
+**`before_script` / `after_script` without hidden rules.** GitLab runs `after_script` in a fresh shell, with its own rules about failures. In Mélodium there are only commands, each one its own process, in the order of the `commands` list.
 
 **Conditional wiring at the data-flow level.** `rules:` in GitLab CI is evaluated as YAML-interpreted expressions before the pipeline even starts. In Mélodium, `filterBlock<void>()` and `passBlock<void>()` are first-class flow treatments that can incorporate runtime values — branch names, file presence checks, API responses — not just static CI variables.
 
@@ -773,6 +787,7 @@ use cicd/runners::CicdDispatchEngine
 use cicd/naive::simpleStep
 use std/flow::one
 use process/command::|command
+use process/command::|raw_commands
 
 treatment ciPipeline[dispatcher: CicdDispatchEngine](
     const gitlab_token: Secret<string>,
@@ -813,7 +828,7 @@ treatment ciPipeline[dispatcher: CicdDispatchEngine](
         name="deploy",
         image="alpine:latest",
         cpu=500, memory=500, storage=5000,
-        commands=[|raw_commands("./deploy.sh")],
+        commands=|raw_commands(["./deploy.sh"]),
         report=true, gitlab=true,
         gitlab_token=gitlab_token, gitlab_project_id=gitlab_project_id,
         gitlab_sha=gitlab_sha, gitlab_ref=gitlab_ref,
@@ -821,10 +836,11 @@ treatment ciPipeline[dispatcher: CicdDispatchEngine](
         description="Deploying"
     )
 
+    buildOrTestFailed: one<void>()
     oneFailed: one<void>()
-    build.failed -> oneFailed.a
-    test.failed ---> oneFailed.b
-    deploy.failed -> oneFailed.c
+    build.failed --> buildOrTestFailed.a,value -> oneFailed.a
+    test.failed ---> buildOrTestFailed.b
+    deploy.failed --------------------------------> oneFailed.b
 
     Self.trigger -> build.trigger,success -> test.trigger,success -> deploy.trigger
     deploy.success -> Self.success

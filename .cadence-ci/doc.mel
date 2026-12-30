@@ -1,11 +1,13 @@
 use cicd/artifact::|artifact_file
 use cicd/runners::CicdDispatchEngine
-use root/source::sourceStepWithInput
+use cicd/runners::CicdRunnerEngine
+use root/step::endRunner
+use root/step::reportedStepWithInput
+use root/step::setupBuilder
 use std/data/string_map::StringMap
 use std/data/string_map::|entry
 use std/data/string_map::|map
 use std/ops/option::|wrap
-use work/resources/arch::Arch
 use work/resources/arch::|amd64
 
 /**
@@ -19,52 +21,63 @@ treatment buildReference[cicd: CicdDispatchEngine](
     var gitlab_sha: string,
     var gitlab_pipeline_id: string
 )
+  model runner: CicdRunnerEngine()
   input trigger: Block<void>
   input binary: Stream<byte>
   output reference: Stream<byte>
-  output completed: Block<void>
-  output failed: Block<void>
+  output reference_built: Block<void>
 {
-    reference: sourceStepWithInput[cicd=cicd](
+    setupBuilder[cicd=cicd, runner=runner](
         gitlab_token=gitlab_token,
         name="doc-reference",
-        description="Build standard reference",
-        arch=|wrap<Arch>(|amd64()),
+        arch=|amd64(),
         cpu=2000,
         memory=4000,
         storage=10000,
-        variables=|wrap<StringMap>(|map([
-            |entry("MELODIUM_DOC_TITLE", "Mélodium Standard Reference"),
-            |entry("MELODIUM_DOC_AUTHOR", "Quentin VIGNAUD")
-        ])),
+        data_storage=2000,
         setup=${{apt-get update
 apt-get install -y --no-install-recommends libasound2
-mkdir --parents /opt/bin
-curl -sSL https://repo.melodium.tech/tooling/mdbook/mdbook-v0.5.2-x86_64-unknown-linux-gnu.tar.bz2 | tar -xj --directory=/opt/bin
-curl -sSL https://repo.melodium.tech/tooling/mdbook-mermaid/mdbook-mermaid-v0.17.0-x86_64-unknown-linux-gnu.tar.bz2 | tar -xj --directory=/opt/bin
-mv /mnt/data/melodium /usr/local/bin/melodium
-chmod +x /usr/local/bin/melodium}},
-        script=${{melodium doc doc/
-mkdir doc/theme
-cp .gitlab/ci/head.hbs doc/theme/head.hbs
-cp .gitlab/ci/highlight.js doc/theme/highlight.js
-/opt/bin/mdbook-mermaid install doc/
-/opt/bin/mdbook build doc/
-mkdir reference
-mv doc/book reference/en
-tar --create --gzip --file /mnt/data/reference.tar.gz reference}},
-        in_file="melodium",
-        out_file=|wrap<string>("reference.tar.gz"),
-        artifacts=[|artifact_file(|wrap<string>("data"), "reference.tar.gz", "reference")],
+curl -sSLf https://repo.melodium.tech/tooling/mdbook/mdbook-v0.5.2-x86_64-unknown-linux-gnu.tar.bz2 | tar -xj --directory=/usr/local/bin
+curl -sSLf https://repo.melodium.tech/tooling/mdbook-mermaid/mdbook-mermaid-v0.17.0-x86_64-unknown-linux-gnu.tar.bz2 | tar -xj --directory=/usr/local/bin}},
         repository_url=repository_url,
         ref=ref,
         gitlab_project_id=gitlab_project_id,
         gitlab_sha=gitlab_sha,
         gitlab_pipeline_id=gitlab_pipeline_id
     )
+    build: reportedStepWithInput[runner=runner](
+        gitlab_token=gitlab_token,
+        name="doc-reference",
+        description="Build standard reference",
+        variables=|wrap<StringMap>(|map([
+            |entry("MELODIUM_DOC_TITLE", "Mélodium Standard Reference"),
+            |entry("MELODIUM_DOC_AUTHOR", "Quentin VIGNAUD")
+        ])),
+        script=${{set -ex
+cd /source
+chmod +x /mnt/data/melodium
+/mnt/data/melodium doc doc/
+mkdir doc/theme
+cp .gitlab/ci/head.hbs doc/theme/head.hbs
+cp .gitlab/ci/highlight.js doc/theme/highlight.js
+mdbook-mermaid install doc/
+mdbook build doc/
+mkdir reference
+mv doc/book reference/en
+tar --create --gzip --file /mnt/data/out/reference.tar.gz reference}},
+        in_file=|wrap<string>("melodium"),
+        out_file=|wrap<string>("out/reference.tar.gz"),
+        artifacts=[|artifact_file(|wrap<string>("data"), "out/reference.tar.gz", "reference")],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+    endRunner[runner=runner]()
 
-    Self.trigger -> reference.trigger
-    Self.binary --> reference.data,result -> Self.reference
-    reference.completed -> Self.completed
-    reference.failed ----> Self.failed
+    Self.trigger -> setupBuilder.trigger,ready -> build.trigger,result -> Self.reference
+                                                  build.success --------> Self.reference_built
+                                                  build.finished -------> endRunner.done
+    Self.trigger -------------------------------> build.pending
+    Self.binary --------------------------------> build.data
 }

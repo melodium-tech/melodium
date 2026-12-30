@@ -4,24 +4,22 @@ use cicd/runners::CicdDispatchEngine
 use cicd/runners::CicdRunnerEngine
 use cicd/runners::setupRunner
 use cicd/runners::stopRunner
-use cicd/services::setServiceState
-use cicd/steps::stepOn
 use cicd/steps::stepOnWithInput
-use process/command::Command
+use process/command::|command
 use process/environment::Environment
 use process/environment::|environment
 use process/environment::|with_secret_variables
 use regex::|replace
+use root/status::reportState
 use std/data/map::Map
 use std/data/map::|map as |secret_map
 use std/data/string_map::StringMap
 use std/data/string_map::|entry
 use std/data/string_map::|map
 use std/flow::close
-use std/flow::closeBlock
-use std/flow::merge
 use std/flow::one
-use std/ops/num::|saturating_add
+use std/flow::uncheck
+use std/flow::waitBlock
 use std/ops/option::|unwrap_or
 use std/ops/option::|wrap
 use std/text/compose::|format
@@ -29,28 +27,29 @@ use work/resources::|container
 use work/resources::|mount
 use work/resources::|volume
 use work/resources/arch::Arch
+use work/resources/source::Source
+use work/resources/source::|source
 
 /**
-  Runs `commands` in a container of `image`, on a worker tagged `name={name}`, and reports its state as `name` to GitLab.
+  Runs `script` in the container `container` of `runner`, and reports it to GitLab as `name`.
 
-  Same as `cicd/naive::simpleStep`, which gives no tags and keeps the default `max_duration` of its worker.
-  `/mnt/data` is a volume of `data_storage`, `out_file` naming the file of it sent through `data`.
-  `name` is also the hostname of the container with the "compose" location, so its underscores are replaced there.
+  The step is reported pending once `pending` is received, which has to be when the pipeline knows
+  the step will run, then running, and gets its final state whatever happens. `finished` is emitted
+  once the step ends, successfully or not, and the runner goes on in both cases.
+
+  `script` is run by `shell`. `/mnt/data` is the volume `data`, `out_file` naming the file of it
+  sent through `data`.
 */
-treatment containerStep[cicd: CicdDispatchEngine](
+treatment reportedStep[runner: CicdRunnerEngine](
     const gitlab_token: Secret<string>,
     var name: string,
     var description: string,
-    var image: string,
-    var arch: Option<Arch> = _,
-    var cpu: u32 = 500,
-    var memory: u32 = 500,
-    var storage: u32 = 5000,
-    var data_storage: u32 = 500,
-    var max_duration: u32 = 3600,
+    var container: string = "builder",
+    var shell: string = "bash",
+    var script: string,
     var variables: Option<StringMap> = _,
     var secret_variables: Option<Map> = _,
-    var commands: Vec<Command>,
+    var working_directory: Option<string> = _,
     var out_file: Option<string> = _,
     var cache: Option<Cache> = _,
     var artifacts: Vec<Artifact> = [],
@@ -59,93 +58,54 @@ treatment containerStep[cicd: CicdDispatchEngine](
     var gitlab_sha: string,
     var gitlab_pipeline_id: string
 )
-  model runner: CicdRunnerEngine()
+  input pending: Block<void>
   input trigger: Block<void>
   output data: Stream<byte>
-  output completed: Block<void>
-  output failed: Block<void>
+  output success: Block<void>
+  output finished: Block<void>
 {
-    setupRunner[dispatcher=cicd, runner=runner](
-        name=|unwrap_or<string>(|replace(name, "_", "-"), name),
-        cpu=100,
-        memory=500,
-        storage=|saturating_add<u32>(data_storage, 80),
-        arch=arch,
-        max_duration=max_duration,
-        volumes=[|volume("data", data_storage)],
-        containers=[
-            |container(|unwrap_or<string>(|replace(name, "_", "-"), name), memory, cpu, storage, arch, [|mount("data", "/mnt/data")], image, _)
-        ],
-        tags=[|format("name={name}", |entry("name", name))]
-    )
-    step: stepOn[runner=runner](
+    reportedStepWithInput[runner=runner](
+        gitlab_token=gitlab_token,
         name=name,
-        executor_name=|wrap<string>(|unwrap_or<string>(|replace(name, "_", "-"), name)),
-        environment=|wrap<Environment>(|with_secret_variables(|environment(|unwrap_or<StringMap>(variables, |map([])), _, true, false), |unwrap_or<Map>(secret_variables, |secret_map([])))),
-        commands=commands,
-        out_filesystem=|wrap<string>("data"),
+        description=description,
+        container=container,
+        shell=shell,
+        script=script,
+        variables=variables,
+        secret_variables=secret_variables,
+        working_directory=working_directory,
         out_file=out_file,
         cache=cache,
-        artifacts=artifacts
-    )
-    stopRunner[runner=runner]()
-    report: setServiceState(
-        name=name,
-        report=true,
-        gitlab=true,
-        gitlab_token=gitlab_token,
+        artifacts=artifacts,
+        ref=ref,
         gitlab_project_id=gitlab_project_id,
         gitlab_sha=gitlab_sha,
-        gitlab_ref=ref,
-        gitlab_pipeline_id=gitlab_pipeline_id,
-        log_response=true,
-        description=description
+        gitlab_pipeline_id=gitlab_pipeline_id
     )
-    noCancel: closeBlock<void>()
+    noInput: close<byte>()
 
-    Self.trigger -> setupRunner.trigger,ready -> step.trigger,finished -> stopRunner.trigger
-    step.success -> Self.completed
-
-    setupOrStepFailure: one<void>()
-    setupRunner.failed -> setupOrStepFailure.a
-    step.failed -------> setupOrStepFailure.b
-    failure: one<void>()
-    setupOrStepFailure.value -> failure.a
-    step.error --------------> failure.b
-    failure.value -> Self.failed
-
-    // Data is closed at once when the worker cannot be set up.
-    closeDataOnSetupFailure: close<byte>()
-    mergeData: merge<byte>()
-    setupRunner.failed -> closeDataOnSetupFailure.trigger,closed -> mergeData.a
-    step.data ----------------------------------------------------> mergeData.b,value -> Self.data
-
-    Self.trigger -> report.pending
-    step.started -> report.running
-    step.success -> report.success
-    step.error ---> report.error
-    setupOrStepFailure.value -> report.failed
-    Self.trigger -> noCancel.trigger,closed -> report.canceled
+    Self.pending -> reportedStepWithInput.pending
+    Self.trigger -> noInput.trigger,closed -> reportedStepWithInput.data
+    Self.trigger ---------------------------> reportedStepWithInput.trigger
+    reportedStepWithInput.result ---> Self.data
+    reportedStepWithInput.success --> Self.success
+    reportedStepWithInput.finished -> Self.finished
 }
 
 /**
-  Same as `containerStep`, with the data received through `data` written in `/mnt/data/{in_file}` before `commands` run.
+  Same as `reportedStep`, with the data received through `data` written in `/mnt/data/{in_file}` before `script` runs.
 */
-treatment containerStepWithInput[cicd: CicdDispatchEngine](
+treatment reportedStepWithInput[runner: CicdRunnerEngine](
     const gitlab_token: Secret<string>,
     var name: string,
     var description: string,
-    var image: string,
-    var arch: Option<Arch> = _,
-    var cpu: u32 = 500,
-    var memory: u32 = 500,
-    var storage: u32 = 5000,
-    var data_storage: u32 = 500,
-    var max_duration: u32 = 3600,
+    var container: string = "builder",
+    var shell: string = "bash",
+    var script: string,
     var variables: Option<StringMap> = _,
     var secret_variables: Option<Map> = _,
-    var commands: Vec<Command>,
-    var in_file: string,
+    var working_directory: Option<string> = _,
+    var in_file: Option<string> = _,
     var out_file: Option<string> = _,
     var cache: Option<Cache> = _,
     var artifacts: Vec<Artifact> = [],
@@ -154,75 +114,212 @@ treatment containerStepWithInput[cicd: CicdDispatchEngine](
     var gitlab_sha: string,
     var gitlab_pipeline_id: string
 )
-  model runner: CicdRunnerEngine()
+  input pending: Block<void>
   input trigger: Block<void>
   input data: Stream<byte>
   output result: Stream<byte>
-  output completed: Block<void>
-  output failed: Block<void>
+  output success: Block<void>
+  output finished: Block<void>
 {
-    setupRunner[dispatcher=cicd, runner=runner](
-        name=|unwrap_or<string>(|replace(name, "_", "-"), name),
-        cpu=100,
-        memory=500,
-        storage=|saturating_add<u32>(data_storage, 80),
-        arch=arch,
-        max_duration=max_duration,
-        volumes=[|volume("data", data_storage)],
-        containers=[
-            |container(|unwrap_or<string>(|replace(name, "_", "-"), name), memory, cpu, storage, arch, [|mount("data", "/mnt/data")], image, _)
-        ],
-        tags=[|format("name={name}", |entry("name", name))]
-    )
     step: stepOnWithInput[runner=runner](
         name=name,
-        executor_name=|wrap<string>(|unwrap_or<string>(|replace(name, "_", "-"), name)),
-        environment=|wrap<Environment>(|with_secret_variables(|environment(|unwrap_or<StringMap>(variables, |map([])), _, true, false), |unwrap_or<Map>(secret_variables, |secret_map([])))),
-        commands=commands,
+        executor_name=|wrap<string>(container),
+        environment=|wrap<Environment>(|with_secret_variables(
+            |environment(|unwrap_or<StringMap>(variables, |map([])), working_directory, false, false),
+            |unwrap_or<Map>(secret_variables, |secret_map([]))
+        )),
+        commands=[|command(shell, ["-c", script])],
         in_filesystem=|wrap<string>("data"),
-        in_file=|wrap<string>(in_file),
+        in_file=in_file,
         out_filesystem=|wrap<string>("data"),
         out_file=out_file,
+        stop_on_failure=false,
         cache=cache,
         artifacts=artifacts
     )
-    stopRunner[runner=runner]()
-    report: setServiceState(
-        name=name,
-        report=true,
-        gitlab=true,
+    reportState(
         gitlab_token=gitlab_token,
+        name=name,
+        description=description,
+        ref=ref,
         gitlab_project_id=gitlab_project_id,
         gitlab_sha=gitlab_sha,
-        gitlab_ref=ref,
-        gitlab_pipeline_id=gitlab_pipeline_id,
-        log_response=true,
-        description=description
+        gitlab_pipeline_id=gitlab_pipeline_id
     )
-    noCancel: closeBlock<void>()
 
-    Self.trigger -> setupRunner.trigger,ready -> step.trigger,finished -> stopRunner.trigger
-    Self.data -> step.data
-    step.success -> Self.completed
+    Self.data ----> step.data,data -> Self.result
+    Self.trigger -> step.trigger,started -> reportState.running
+                    step.success ---------> reportState.success
+                    step.success ---------> Self.success
+    Self.pending -------------------------> reportState.pending
 
-    setupOrStepFailure: one<void>()
-    setupRunner.failed -> setupOrStepFailure.a
-    step.failed -------> setupOrStepFailure.b
-    failure: one<void>()
-    setupOrStepFailure.value -> failure.a
-    step.error --------------> failure.b
-    failure.value -> Self.failed
+    // Steps also give `finished` when they are never triggered.
+    finished: waitBlock<void>()
+    Self.trigger --> finished.a,awaited -> Self.finished
+    step.finished -> finished.b
+}
 
-    // Data is closed at once when the worker cannot be set up.
-    closeDataOnSetupFailure: close<byte>()
-    mergeData: merge<byte>()
-    setupRunner.failed -> closeDataOnSetupFailure.trigger,closed -> mergeData.a
-    step.data ----------------------------------------------------> mergeData.b,value -> Self.result
+/**
+  Sets up `runner` with a container `builder` of `image`, having the sources of the commit in `/source` and the tools installed by `setup`.
 
-    Self.trigger -> report.pending
-    step.started -> report.running
-    step.success -> report.success
-    step.error ---> report.error
-    setupOrStepFailure.value -> report.failed
-    Self.trigger -> noCancel.trigger,closed -> report.canceled
+  It is reported as `prepare-{name}`. `ready` is emitted on success only.
+
+  `setup` is shell lines run with `set -ex` from `/source`, with `CARGO_HOME` and `TOOLCHAIN`, a
+  directory for what is long to install, both in `/mnt/data/cache`. With `cache` (see
+  `cicd/cache::|cache`) they are found again by the next pipelines, `TOOLCHAIN` being empty the
+  first time. `/mnt/data/out` is for the files given back.
+
+  The commit is fetched by its SHA, so that every job builds the same sources even if the branch
+  moves, and declared as the source of the run.
+*/
+treatment setupBuilder[cicd: CicdDispatchEngine, runner: CicdRunnerEngine](
+    const gitlab_token: Secret<string>,
+    var name: string,
+    var image: string = "rust:1.98-trixie",
+    var arch: Arch,
+    var cpu: u32 = 6000,
+    var memory: u32 = 10000,
+    var storage: u32 = 50000,
+    var data_storage: u32 = 10000,
+    var max_duration: u32 = 10800,
+    var setup: string,
+    var cache: Option<Cache> = _,
+    var repository_url: string,
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string
+)
+  input trigger: Block<void>
+  output ready: Block<void>
+{
+    setupRunner[dispatcher=cicd, runner=runner](
+        // Hostname with the "compose" location, where underscores are refused.
+        name=|unwrap_or<string>(|replace(name, "_", "-"), name),
+        // The engine of the worker compresses the caches.
+        cpu=1000,
+        memory=1000,
+        // Storage of the worker must exceed its volumes.
+        storage=12000,
+        arch=|wrap<Arch>(arch),
+        max_duration=max_duration,
+        volumes=[|volume("data", data_storage)],
+        containers=[|container("builder", memory, cpu, storage, |wrap<Arch>(arch), [|mount("data", "/mnt/data")], image, _)],
+        tags=[|format("name={name}", |entry("name", name))],
+        source=|wrap<Source>(|source(repository_url, gitlab_sha, ref, ".cadence-ci"))
+    )
+    prepare: reportedStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name=|format("prepare-{name}", |entry("name", name)),
+        description=|format("Install the tools for {name}", |entry("name", name)),
+        // Containers cannot give files to other owners and then change them, as tar does by
+        // default when root extracts archives. TAR_OPTIONS also applies to the scripts called.
+        script=|format(
+            ${{set -ex
+export TAR_OPTIONS=--no-same-owner
+export CARGO_HOME=/mnt/data/cache/cargo
+export TOOLCHAIN=/mnt/data/cache/toolchain
+export PATH="$CARGO_HOME/bin:$PATH"
+mkdir --parents /mnt/data/out "$CARGO_HOME" "$TOOLCHAIN"
+git init --quiet /source
+cd /source
+git remote add origin "{repository_url}"
+git fetch --quiet --depth 1 origin "{sha}"
+git checkout --quiet FETCH_HEAD
+{setup}
+}},
+            |map([
+                |entry("repository_url", repository_url),
+                |entry("sha", gitlab_sha),
+                |entry("setup", setup)
+            ])
+        ),
+        cache=cache,
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+
+    Self.trigger -> setupRunner.trigger,ready -> prepare.trigger,success -> Self.ready
+    Self.trigger ------------------------------> prepare.pending
+}
+
+/**
+  Same as `reportedStep` on a runner made by `setupBuilder`, `script` being run with `set -exo pipefail` from `/source`.
+
+  `environment` is shell lines run before, to export the variables of a toolchain.
+*/
+treatment buildStep[runner: CicdRunnerEngine](
+    const gitlab_token: Secret<string>,
+    var name: string,
+    var description: string,
+    var environment: string = "",
+    var script: string,
+    var variables: Option<StringMap> = _,
+    var out_file: Option<string> = _,
+    var artifacts: Vec<Artifact> = [],
+    var ref: string,
+    var gitlab_project_id: string,
+    var gitlab_sha: string,
+    var gitlab_pipeline_id: string
+)
+  input pending: Block<void>
+  input trigger: Block<void>
+  output data: Stream<byte>
+  output success: Block<void>
+  output finished: Block<void>
+{
+    step: reportedStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name=name,
+        description=description,
+        script=|format(
+            ${{set -exo pipefail
+export TAR_OPTIONS=--no-same-owner
+export CARGO_HOME=/mnt/data/cache/cargo
+export CARGO_INCREMENTAL=0
+export TOOLCHAIN=/mnt/data/cache/toolchain
+export PATH="$CARGO_HOME/bin:$PATH"
+{environment}
+cd /source
+{script}
+}},
+            |map([
+                |entry("environment", environment),
+                |entry("script", script)
+            ])
+        ),
+        variables=variables,
+        out_file=out_file,
+        artifacts=artifacts,
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
+    )
+
+    Self.pending -> step.pending
+    Self.trigger -> step.trigger,data -> Self.data
+                    step.success ------> Self.success
+                    step.finished -----> Self.finished
+}
+
+/**
+  Stops `runner` once `done` is received, or closed without anything, its jobs then never ending.
+
+  `ended` is emitted in both cases, so nothing waits for a worker that could not do its jobs, and
+  no worker stays up for nothing.
+*/
+treatment endRunner[runner: CicdRunnerEngine]()
+  input done: Block<void>
+  output ended: Block<void>
+{
+    notDone: uncheck<void>()
+    doneOrNot: one<void>()
+    stopRunner[runner=runner]()
+
+    Self.done -> doneOrNot.a,value ---------> Self.ended
+    Self.done -> notDone.value,uncheck -----> doneOrNot.b
+    doneOrNot.value ------------------------> stopRunner.trigger
 }

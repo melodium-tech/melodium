@@ -1,24 +1,15 @@
-use cicd/runners::CicdRunnerEngine
+use cicd/artifact::|artifact_file
 use cicd/runners::CicdDispatchEngine
-use cicd/runners::setupRunner
-use cicd/runners::stopRunner
-use cicd/services::setServiceState
-use cicd/steps::stepOn
+use cicd/runners::CicdRunnerEngine
 use cicd/steps::stepOnWithInput
-use process/command::|command
-use process/environment::Environment
-use process/environment::|environment
+use root/step::buildStep
+use root/step::endRunner
+use root/step::setupBuilder
 use std/data/string_map::|entry
 use std/data/string_map::|map
-use std/flow::closeBlock
-use std/flow::one
 use std/flow::waitBlock
 use std/ops/option::|wrap
 use std/text/compose::|format
-use work/resources::|container
-use work/resources::|mount
-use work/resources::|volume
-use work/resources/arch::Arch
 use work/resources/arch::|amd64
 
 /**
@@ -54,47 +45,40 @@ treatment packageAll[cicd: CicdDispatchEngine](
   input x86_64_pc_windows_gnu: Stream<byte>
   input i686_pc_windows_gnu: Stream<byte>
   output packages: Stream<byte>
-  output completed: Block<void>
-  output failed: Block<void>
+  output packaged: Block<void>
 {
-    report: setServiceState(
-        name="packaging",
-        report=true,
-        gitlab=true,
+    setupBuilder[cicd=cicd, runner=runner](
         gitlab_token=gitlab_token,
+        name="packaging",
+        arch=|amd64(),
+        cpu=2000,
+        memory=2000,
+        storage=15000,
+        data_storage=5000,
+        // It waits for the last target of the pipeline.
+        max_duration=14400,
+        setup=${{apt-get update
+apt-get install -y zip
+cargo install cargo-deb --locked
+mkdir /mnt/data/binaries}},
+        repository_url=repository_url,
+        ref=ref,
         gitlab_project_id=gitlab_project_id,
         gitlab_sha=gitlab_sha,
-        gitlab_ref=ref,
-        gitlab_pipeline_id=gitlab_pipeline_id,
-        log_response=true,
-        description="Package executables"
-    )
-    noCancel: closeBlock<void>()
-
-    setupRunner[dispatcher=cicd, runner=runner](
-        name="packaging",
-        // Storage of the worker must exceed its volumes.
-        cpu=200, memory=200, storage=3500,
-        arch=|wrap<Arch>(|amd64()),
-        max_duration=14400,
-        tags=["name=packaging"],
-        volumes=[|volume("binaries", 3000)],
-        containers=[
-            |container("package", 2000, 2000, 10000, |wrap<Arch>(|amd64()), [|mount("binaries", "/mounted/binaries")], "rust:1.98-trixie", _)
-        ]
+        gitlab_pipeline_id=gitlab_pipeline_id
     )
 
     // Each executable is written in the volume under the name of its target.
-    receiveX86_64UnknownLinuxGnu: stepOnWithInput[runner=runner](name="receive-x86_64-unknown-linux-gnu", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("x86_64-unknown-linux-gnu"), commands=[|command("true", [])])
-    receiveX86_64UnknownLinuxMusl: stepOnWithInput[runner=runner](name="receive-x86_64-unknown-linux-musl", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("x86_64-unknown-linux-musl"), commands=[|command("true", [])])
-    receiveI686UnknownLinuxGnu: stepOnWithInput[runner=runner](name="receive-i686-unknown-linux-gnu", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("i686-unknown-linux-gnu"), commands=[|command("true", [])])
-    receiveI686UnknownLinuxMusl: stepOnWithInput[runner=runner](name="receive-i686-unknown-linux-musl", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("i686-unknown-linux-musl"), commands=[|command("true", [])])
-    receiveAarch64UnknownLinuxGnu: stepOnWithInput[runner=runner](name="receive-aarch64-unknown-linux-gnu", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("aarch64-unknown-linux-gnu"), commands=[|command("true", [])])
-    receiveAarch64UnknownLinuxMusl: stepOnWithInput[runner=runner](name="receive-aarch64-unknown-linux-musl", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("aarch64-unknown-linux-musl"), commands=[|command("true", [])])
-    receiveX86_64AppleDarwin: stepOnWithInput[runner=runner](name="receive-x86_64-apple-darwin", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("x86_64-apple-darwin"), commands=[|command("true", [])])
-    receiveAarch64AppleDarwin: stepOnWithInput[runner=runner](name="receive-aarch64-apple-darwin", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("aarch64-apple-darwin"), commands=[|command("true", [])])
-    receiveX86_64PcWindowsGnu: stepOnWithInput[runner=runner](name="receive-x86_64-pc-windows-gnu", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("x86_64-pc-windows-gnu"), commands=[|command("true", [])])
-    receiveI686PcWindowsGnu: stepOnWithInput[runner=runner](name="receive-i686-pc-windows-gnu", executor_name=|wrap<string>("package"), in_filesystem=|wrap<string>("binaries"), in_file=|wrap<string>("i686-pc-windows-gnu"), commands=[|command("true", [])])
+    receiveX86_64UnknownLinuxGnu: stepOnWithInput[runner=runner](name="receive-x86_64-unknown-linux-gnu", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/x86_64-unknown-linux-gnu"), stop_on_failure=false)
+    receiveX86_64UnknownLinuxMusl: stepOnWithInput[runner=runner](name="receive-x86_64-unknown-linux-musl", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/x86_64-unknown-linux-musl"), stop_on_failure=false)
+    receiveI686UnknownLinuxGnu: stepOnWithInput[runner=runner](name="receive-i686-unknown-linux-gnu", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/i686-unknown-linux-gnu"), stop_on_failure=false)
+    receiveI686UnknownLinuxMusl: stepOnWithInput[runner=runner](name="receive-i686-unknown-linux-musl", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/i686-unknown-linux-musl"), stop_on_failure=false)
+    receiveAarch64UnknownLinuxGnu: stepOnWithInput[runner=runner](name="receive-aarch64-unknown-linux-gnu", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/aarch64-unknown-linux-gnu"), stop_on_failure=false)
+    receiveAarch64UnknownLinuxMusl: stepOnWithInput[runner=runner](name="receive-aarch64-unknown-linux-musl", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/aarch64-unknown-linux-musl"), stop_on_failure=false)
+    receiveX86_64AppleDarwin: stepOnWithInput[runner=runner](name="receive-x86_64-apple-darwin", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/x86_64-apple-darwin"), stop_on_failure=false)
+    receiveAarch64AppleDarwin: stepOnWithInput[runner=runner](name="receive-aarch64-apple-darwin", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/aarch64-apple-darwin"), stop_on_failure=false)
+    receiveX86_64PcWindowsGnu: stepOnWithInput[runner=runner](name="receive-x86_64-pc-windows-gnu", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/x86_64-pc-windows-gnu"), stop_on_failure=false)
+    receiveI686PcWindowsGnu: stepOnWithInput[runner=runner](name="receive-i686-pc-windows-gnu", in_filesystem=|wrap<string>("data"), in_file=|wrap<string>("binaries/i686-pc-windows-gnu"), stop_on_failure=false)
 
     Self.x86_64_unknown_linux_gnu ---> receiveX86_64UnknownLinuxGnu.data
     Self.x86_64_unknown_linux_musl --> receiveX86_64UnknownLinuxMusl.data
@@ -107,74 +91,63 @@ treatment packageAll[cicd: CicdDispatchEngine](
     Self.x86_64_pc_windows_gnu ------> receiveX86_64PcWindowsGnu.data
     Self.i686_pc_windows_gnu --------> receiveI686PcWindowsGnu.data
 
-    setupRunner.ready -> receiveX86_64UnknownLinuxGnu.trigger
-    setupRunner.ready -> receiveX86_64UnknownLinuxMusl.trigger
-    setupRunner.ready -> receiveI686UnknownLinuxGnu.trigger
-    setupRunner.ready -> receiveI686UnknownLinuxMusl.trigger
-    setupRunner.ready -> receiveAarch64UnknownLinuxGnu.trigger
-    setupRunner.ready -> receiveAarch64UnknownLinuxMusl.trigger
-    setupRunner.ready -> receiveX86_64AppleDarwin.trigger
-    setupRunner.ready -> receiveAarch64AppleDarwin.trigger
-    setupRunner.ready -> receiveX86_64PcWindowsGnu.trigger
-    setupRunner.ready -> receiveI686PcWindowsGnu.trigger
+    setupBuilder.ready -> receiveX86_64UnknownLinuxGnu.trigger
+    setupBuilder.ready -> receiveX86_64UnknownLinuxMusl.trigger
+    setupBuilder.ready -> receiveI686UnknownLinuxGnu.trigger
+    setupBuilder.ready -> receiveI686UnknownLinuxMusl.trigger
+    setupBuilder.ready -> receiveAarch64UnknownLinuxGnu.trigger
+    setupBuilder.ready -> receiveAarch64UnknownLinuxMusl.trigger
+    setupBuilder.ready -> receiveX86_64AppleDarwin.trigger
+    setupBuilder.ready -> receiveAarch64AppleDarwin.trigger
+    setupBuilder.ready -> receiveX86_64PcWindowsGnu.trigger
+    setupBuilder.ready -> receiveI686PcWindowsGnu.trigger
 
     // Packaging waits for every reception to be finished, successful or not.
-    receivedLinuxGnu: waitBlock<void>()
-    receivedLinuxMusl: waitBlock<void>()
-    receivedLinuxAarch64: waitBlock<void>()
-    receivedDarwin: waitBlock<void>()
-    receivedWindows: waitBlock<void>()
-    receivedLinuxIntel: waitBlock<void>()
-    receivedLinux: waitBlock<void>()
-    receivedOthers: waitBlock<void>()
-    receivedAll: waitBlock<void>()
+    received1: waitBlock<void>()
+    received2: waitBlock<void>()
+    received3: waitBlock<void>()
+    received4: waitBlock<void>()
+    received5: waitBlock<void>()
+    received6: waitBlock<void>()
+    received7: waitBlock<void>()
+    received8: waitBlock<void>()
+    received9: waitBlock<void>()
 
-    receiveX86_64UnknownLinuxGnu.finished ---> receivedLinuxGnu.a
-    receiveI686UnknownLinuxGnu.finished -----> receivedLinuxGnu.b
-    receiveX86_64UnknownLinuxMusl.finished --> receivedLinuxMusl.a
-    receiveI686UnknownLinuxMusl.finished ----> receivedLinuxMusl.b
-    receiveAarch64UnknownLinuxGnu.finished --> receivedLinuxAarch64.a
-    receiveAarch64UnknownLinuxMusl.finished -> receivedLinuxAarch64.b
-    receiveX86_64AppleDarwin.finished -------> receivedDarwin.a
-    receiveAarch64AppleDarwin.finished ------> receivedDarwin.b
-    receiveX86_64PcWindowsGnu.finished ------> receivedWindows.a
-    receiveI686PcWindowsGnu.finished --------> receivedWindows.b
-    receivedLinuxGnu.awaited ----------------> receivedLinuxIntel.a
-    receivedLinuxMusl.awaited ---------------> receivedLinuxIntel.b
-    receivedLinuxIntel.awaited --------------> receivedLinux.a
-    receivedLinuxAarch64.awaited ------------> receivedLinux.b
-    receivedDarwin.awaited ------------------> receivedOthers.a
-    receivedWindows.awaited -----------------> receivedOthers.b
-    receivedLinux.awaited -------------------> receivedAll.a
-    receivedOthers.awaited ------------------> receivedAll.b
+    receiveX86_64UnknownLinuxGnu.finished ---> received1.a
+    receiveX86_64UnknownLinuxMusl.finished --> received1.b
+    receiveI686UnknownLinuxGnu.finished -----> received2.a
+    receiveI686UnknownLinuxMusl.finished ----> received2.b
+    receiveAarch64UnknownLinuxGnu.finished --> received3.a
+    receiveAarch64UnknownLinuxMusl.finished -> received3.b
+    receiveX86_64AppleDarwin.finished -------> received4.a
+    receiveAarch64AppleDarwin.finished ------> received4.b
+    receiveX86_64PcWindowsGnu.finished ------> received5.a
+    receiveI686PcWindowsGnu.finished --------> received5.b
+    received1.awaited -----------------------> received6.a
+    received2.awaited -----------------------> received6.b
+    received3.awaited -----------------------> received7.a
+    received4.awaited -----------------------> received7.b
+    received6.awaited -----------------------> received8.a
+    received7.awaited -----------------------> received8.b
+    received8.awaited -----------------------> received9.a
+    received5.awaited -----------------------> received9.b
 
-    package: stepOn[runner=runner](
-        name="package",
-        executor_name=|wrap<string>("package"),
-        environment=|wrap<Environment>(|environment(|map([]), |wrap<string>("/"), false, false)),
-        commands=[
-            |command("sh", ["-c", |format(
-                ${{set -ex
-apt-get update
-apt-get install -y zip
-git config --global url."https://".insteadOf git://
-git clone --branch "{ref}" --depth 1 --shallow-submodules "{repository_url}" /source
-cd /source
-for TARGET in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl i686-unknown-linux-gnu i686-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin
+    package: buildStep[runner=runner](
+        gitlab_token=gitlab_token,
+        name="packaging",
+        description="Package executables",
+        script=|format(
+            ${{for TARGET in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl i686-unknown-linux-gnu i686-unknown-linux-musl aarch64-unknown-linux-gnu aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin
 do
-  test -s /mounted/binaries/$TARGET
-  mkdir --parents target/$TARGET/release
-  cp /mounted/binaries/$TARGET target/$TARGET/release/melodium
-  chmod +x target/$TARGET/release/melodium
+  test -s /mnt/data/binaries/$TARGET
+  install -D --mode 755 /mnt/data/binaries/$TARGET target/$TARGET/release/melodium
 done
 for TARGET in x86_64-pc-windows-gnu i686-pc-windows-gnu
 do
-  test -s /mounted/binaries/$TARGET
-  mkdir --parents target/$TARGET/release
-  cp /mounted/binaries/$TARGET target/$TARGET/release/melodium.exe
+  test -s /mnt/data/binaries/$TARGET
+  install -D --mode 755 /mnt/data/binaries/$TARGET target/$TARGET/release/melodium.exe
 done
 mkdir --parents /packages/zips /packages/installers /packages/deb/gnu /packages/deb/musl
-cargo install cargo-deb --locked
 for TARGET in aarch64-unknown-linux-gnu aarch64-unknown-linux-musl i686-unknown-linux-gnu i686-unknown-linux-musl x86_64-unknown-linux-gnu x86_64-unknown-linux-musl
 do
   cargo deb --package melodium --no-build --no-strip --target $TARGET
@@ -192,42 +165,28 @@ do
 done
 mv melodium-*.sh /packages/installers/
 mv melodium-*.tar.gz melodium-*.zip /packages/zips/
-cd /packages/deb/gnu && sha256sum *.deb > SHA256SUMS
-cd /packages/deb/musl && sha256sum *.deb > SHA256SUMS
-cd /packages/installers && sha256sum *.sh > SHA256SUMS
-cd /packages/zips && sha256sum *.tar.gz *.zip > SHA256SUMS
-tar --create --file /mounted/binaries/packages.tar --directory /packages .}},
-                |map([
-                    |entry("ref", ref),
-                    |entry("repository_url", repository_url),
-                    |entry("release_version", release_version)
-                ])
-            )])
-        ],
-        out_filesystem=|wrap<string>("binaries"),
-        out_file=|wrap<string>("packages.tar")
+(cd /packages/deb/gnu && sha256sum *.deb > SHA256SUMS)
+(cd /packages/deb/musl && sha256sum *.deb > SHA256SUMS)
+(cd /packages/installers && sha256sum *.sh > SHA256SUMS)
+(cd /packages/zips && sha256sum *.tar.gz *.zip > SHA256SUMS)
+tar --create --file /mnt/data/out/packages.tar --directory /packages .}},
+            |entry("release_version", release_version)
+        ),
+        out_file=|wrap<string>("out/packages.tar"),
+        artifacts=[|artifact_file(|wrap<string>("data"), "out/packages.tar", "packages")],
+        ref=ref,
+        gitlab_project_id=gitlab_project_id,
+        gitlab_sha=gitlab_sha,
+        gitlab_pipeline_id=gitlab_pipeline_id
     )
+    endRunner[runner=runner]()
 
-    stopRunner[runner=runner]()
-
-    Self.trigger -> setupRunner.trigger
-    receivedAll.awaited -> package.trigger,finished -> stopRunner.trigger
-    package.data -> Self.packages
-    package.success -> Self.completed
-
-    packageFailure: one<void>()
-    package.error  -> packageFailure.a
-    package.failed -> packageFailure.b
-
-    failure: one<void>()
-    setupRunner.failed   -> failure.a
-    packageFailure.value -> failure.b
-    failure.value -> Self.failed
-
-    Self.trigger       -> report.pending
-    package.started    -> report.running
-    package.success    -> report.success
-    package.error      -> report.error
-    failure.value      -> report.failed
-    Self.trigger       -> noCancel.trigger,closed -> report.canceled
+    Self.trigger ----> setupBuilder.trigger
+    Self.trigger ----> package.pending
+    // Receptions also give `finished` when they are never triggered.
+    packageable: waitBlock<void>()
+    setupBuilder.ready --> packageable.b
+    received9.awaited ---> packageable.a,awaited -> package.trigger,data -> Self.packages
+    package.success -> Self.packaged
+    package.finished -> endRunner.done
 }

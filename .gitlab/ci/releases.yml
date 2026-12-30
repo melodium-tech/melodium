@@ -3,6 +3,8 @@ release:gitlab:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   rules:
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
+      when: never
     - if: ( $CI_COMMIT_TAG )
   needs:
     - job: packaging:zips
@@ -113,6 +115,8 @@ release:publish:zips:
   stage: release
   image: debian:trixie
   rules:
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
+      when: never
     - if: ( $CI_COMMIT_TAG )
   variables:
     GIT_STRATEGY: none
@@ -133,6 +137,8 @@ release:publish:installers:
   stage: release
   image: debian:trixie
   rules:
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
+      when: never
     - if: ( $CI_COMMIT_TAG )
   variables:
     GIT_STRATEGY: none
@@ -160,6 +166,8 @@ release:publish:deb:
   stage: release
   image: debian:trixie
   rules:
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
+      when: never
     - if: ( $CI_COMMIT_TAG )
   variables:
     GIT_STRATEGY: none
@@ -180,6 +188,8 @@ release:publish:doc:
   stage: release
   image: debian:trixie
   rules:
+    - if: $CADENCE_FULL == "true" || ($CADENCE_RELEASE == "true" && $CI_COMMIT_TAG)
+      when: never
     - if: ( $CI_COMMIT_TAG )
   variables:
     GIT_STRATEGY: none
