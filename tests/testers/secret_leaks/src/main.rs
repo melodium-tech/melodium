@@ -129,6 +129,10 @@ fn answer(
             r#"{},"dashboard":null,"logs":{{"presigned_post_s3":{{"uri":"{uploads}/storage","fields":{{}},"path":"logs"}}}},"debug":{{"presigned_post_s3":{{"uri":"{uploads}/storage","fields":{{}},"path":"debug"}}}},"program":{{"presigned_put_s3":{{"uri":"{uploads}/storage/program","headers":{{}}}}}}}}"#,
             body.trim().trim_end_matches('}')
         )
+    } else if target == "POST /execution/run/start" {
+        format!(r#"{{"ok":"{RUN_ID}"}}"#)
+    } else if target.starts_with("POST /execution/") {
+        r#"{"success":true}"#.to_string()
     } else {
         "{}".to_string()
     };
@@ -259,7 +263,7 @@ fn secret_values_never_appear_in_packages_nor_documentation() {
     std::fs::create_dir_all(&package).unwrap();
     std::fs::write(
         package.join("Compo.toml"),
-        "name = \"secret_leaks\"\nversion = \"0.1.0\"\n\n[dependencies]\nstd = \"0.11.1\"\nprocess = \"0.11.1\"\nfs = \"0.11.1\"\nwork = \"0.11.1\"\n\n[entrypoints]\nmain = \"secret_leaks::main\"\n",
+        "name = \"secret_leaks\"\nversion = \"0.1.0\"\n\n[dependencies]\nstd = \"0.11.2\"\nprocess = \"0.11.2\"\nfs = \"0.11.2\"\nwork = \"0.11.2\"\n\n[entrypoints]\nmain = \"secret_leaks::main\"\n",
     )
     .unwrap();
     // The same program without the header of standalone files.

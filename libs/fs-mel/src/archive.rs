@@ -612,7 +612,8 @@ where
                 input.take(padding(size)).await?;
                 filesystem
                     .set_metadata(&full, Some(mode), Some(time(modified)))
-                    .await?;
+                    .await
+                    .map_err(|err| format!("'{full}' cannot get its mode and time: {err}"))?;
             }
             EntryType::Symlink => {
                 let target = link
@@ -621,7 +622,10 @@ where
                         String::from_utf8(target)
                             .map_err(|_| format!("'{shown}' has a link target that is not valid"))
                     })?;
-                filesystem.create_link(&target, &full).await?;
+                filesystem
+                    .create_link(&target, &full)
+                    .await
+                    .map_err(|err| format!("'{full}' cannot be created as a link: {err}"))?;
                 links.insert(relative);
             }
             EntryType::Link => {
@@ -640,9 +644,11 @@ where
     let mut directories: Vec<_> = directories.into_iter().collect();
     directories.sort_unstable_by(|(a, _), (b, _)| b.cmp(a));
     for (relative, (mode, modified)) in directories {
+        let full = joined(root, &relative);
         filesystem
-            .set_metadata(&joined(root, &relative), Some(mode), Some(time(modified)))
-            .await?;
+            .set_metadata(&full, Some(mode), Some(time(modified)))
+            .await
+            .map_err(|err| format!("'{full}' cannot get its mode and time: {err}"))?;
     }
     Ok(())
 }

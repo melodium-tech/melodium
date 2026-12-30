@@ -2,13 +2,13 @@ name    = "ai_voice_assistant"
 version = "0.1.0"
 
 [dependencies]
-std      = "0.11.1"
-http     = "0.11.1"
-net      = "0.11.1"
-encoding = "0.11.1"
-fs       = "0.11.1"
-record   = "0.11.1"
-ml       = "0.11.1"
+std      = "0.11.2"
+http     = "0.11.2"
+net      = "0.11.2"
+encoding = "0.11.2"
+fs       = "0.11.2"
+record   = "0.11.2"
+ml       = "0.11.2"
 
 [entrypoints]
 chat  = "ai_voice_assistant/main::chat"

@@ -72,6 +72,13 @@ name = "distribution_engine_stop_without_start"
 version = "0.1.0"
 
 [[package]]
+name = "distribution_refusals"
+version = "0.1.0"
+dependencies = [
+ "tester",
+]
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -87,6 +94,21 @@ version = "0.1.0"
 [[package]]
 name = "generics"
 version = "0.1.0"
+
+[[package]]
+name = "github_shells"
+version = "0.1.0"
+dependencies = [
+ "tester",
+]
+
+[[package]]
+name = "gpu_needs"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tester",
+]
 
 [[package]]
 name = "http"
@@ -327,6 +349,10 @@ name = "process_distributed_logs_live"
 version = "0.1.0"
 
 [[package]]
+name = "process_distributed_output"
+version = "0.1.0"
+
+[[package]]
 name = "process_distributed_slow"
 version = "0.1.0"
 
@@ -335,6 +361,13 @@ name = "process_secrets"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tester",
+]
+
+[[package]]
+name = "process_unconnected_stderr"
+version = "0.1.0"
+dependencies = [
  "tester",
 ]
 
@@ -356,6 +389,14 @@ name = "regex"
 version = "0.1.0"
 
 [[package]]
+name = "report_program"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tester",
+]
+
+[[package]]
 name = "run_artifacts"
 version = "0.1.0"
 dependencies = [
@@ -365,6 +406,14 @@ dependencies = [
 
 [[package]]
 name = "run_caches"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tester",
+]
+
+[[package]]
+name = "run_source"
 version = "0.1.0"
 dependencies = [
  "serde_json",
@@ -558,6 +607,14 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
+]
+
+[[package]]
+name = "usage_metrics"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tester",
 ]
 
 [[package]]

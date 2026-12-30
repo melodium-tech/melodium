@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [v0.11.2] (2026-12-18)
+
+- Fixing entries named `index` or `README` overwriting the pages of the same name in the generated documentation: their pages are suffixed with `_entry`.
+
 ## [v0.11.0] (2026-10-15)
 
 - No changes in this crate.

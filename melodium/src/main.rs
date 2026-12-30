@@ -79,6 +79,11 @@ struct Run {
     /// If --api-report is enabled, do not report logs.
     api_report_disable_logs: bool,
     #[clap(long, default_value_t = false)]
+    /// If --api-report is enabled, do not report the usage of the machine (CPU, memory, disk
+    /// and network), otherwise sampled and reported on Linux, macOS
+    /// and Windows.
+    api_report_disable_metrics: bool,
+    #[clap(long, default_value_t = false)]
     /// Parse the arguments according to the Mélodium syntax, applying types.
     parse_arguments: bool,
     #[clap(long, default_value_t = false)]
@@ -223,6 +228,11 @@ struct Dist {
     #[clap(long, default_value_t = false)]
     /// If --api-report is enabled, do not report logs.
     api_report_disable_logs: bool,
+    #[clap(long, default_value_t = false)]
+    /// If --api-report is enabled, do not report the usage of the machine (CPU, memory, disk
+    /// and network), otherwise sampled and reported on Linux, macOS
+    /// and Windows.
+    api_report_disable_metrics: bool,
 }
 
 #[cfg(not(feature = "distribution"))]
@@ -322,8 +332,10 @@ pub fn main() {
 
     let cli = Cli::parse();
 
-    #[cfg(feature = "network")]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // aws-lc-rs negotiates the hybrid post-quantum X25519MLKEM768 key exchange first,
+    // falling back to classical groups with peers that do not offer it.
+    #[cfg(any(feature = "network", feature = "distribution"))]
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     if let Some(file) = cli.file {
         let args = Run {
@@ -337,6 +349,7 @@ pub fn main() {
             api_report: false,
             api_report_disable_logs: false,
             api_report_disable_status: false,
+            api_report_disable_metrics: false,
             parse_arguments: false,
             check_secrets: false,
         };
@@ -421,6 +434,9 @@ fn run(args: Run) {
             arguments,
             args.parse_arguments,
         );
+
+        #[cfg(feature = "work-mel")]
+        work_mel::metrics::set_enabled(!args.api_report_disable_metrics);
 
         let launch = smol::block_on(launch(
             collection,
@@ -745,6 +761,11 @@ fn dist(args: Dist) {
 
     let loader = melodium_loader::Loader::new(core_config());
 
+    // Whether a distribution was actually launched: a `--wait` timeout with nobody
+    // connecting, or a launch refused after a valid ask, is not a run, and must not
+    // look like a successful one to whoever supervises the process.
+    let distribution_launched;
+
     let mut monitoring = futures::stream::FuturesUnordered::new();
 
     let (logs_stdout_sender, logs_stdout_receiver) = unbounded();
@@ -774,6 +795,7 @@ fn dist(args: Dist) {
     let program_dump_sender;
     let signal_launched;
     let signal_ended;
+    work_mel::metrics::set_enabled(!args.api_report_disable_metrics);
     if args.api_report {
         let (
             given_program_dump_sender,
@@ -802,42 +824,43 @@ fn dist(args: Dist) {
     if args.localhost {
         match (args.disable_tls, args.certificate, args.key) {
             (false, None, None) => {
-                smol::block_on(melodium_distribution::launch_listen_localcert(
-                    SocketAddr::new(
-                        args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
-                        args.port,
-                    ),
-                    &Version::parse(melodium::VERSION).unwrap(),
-                    recv_key,
-                    send_key,
-                    loader,
-                    crate::secret_sources(),
-                    args.wait.map(|secs| Duration::from_secs(secs)),
-                    args.duration.map(|secs| Duration::from_secs(secs)),
-                    logs_senders,
-                    debug_senders,
-                    args.debug_level.map(Into::into),
-                    program_dump_sender,
-                    signal_launched,
-                    signal_ended,
-                ));
+                distribution_launched =
+                    smol::block_on(melodium_distribution::launch_listen_localcert(
+                        SocketAddr::new(
+                            args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
+                            args.port,
+                        ),
+                        &Version::parse(melodium::VERSION).unwrap(),
+                        recv_key,
+                        send_key,
+                        loader,
+                        crate::secret_sources(),
+                        args.wait.map(|secs| Duration::from_secs(secs)),
+                        args.duration.map(|secs| Duration::from_secs(secs)),
+                        logs_senders,
+                        debug_senders,
+                        args.debug_level.map(Into::into),
+                        program_dump_sender,
+                        signal_launched,
+                        signal_ended,
+                    ));
             }
             (false, Some(certificate), Some(key)) => {
                 let cert_content = match std::fs::read(&certificate) {
                     Ok(cert) => cert,
                     Err(err) => {
                         eprintln!("{}: '{certificate}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
                 let key_content = match std::fs::read(&key) {
                     Ok(key) => key,
                     Err(err) => {
                         eprintln!("{}: '{key}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
-                smol::block_on(melodium_distribution::launch_listen(
+                distribution_launched = smol::block_on(melodium_distribution::launch_listen(
                     SocketAddr::new(
                         args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
                         args.port,
@@ -864,35 +887,36 @@ fn dist(args: Dist) {
                     "{}: certificate and key must be specified together",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
             (true, None, None) => {
-                smol::block_on(melodium_distribution::launch_listen_unsecure(
-                    SocketAddr::new(
-                        args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
-                        args.port,
-                    ),
-                    &Version::parse(melodium::VERSION).unwrap(),
-                    recv_key,
-                    send_key,
-                    loader,
-                    crate::secret_sources(),
-                    args.wait.map(|secs| Duration::from_secs(secs)),
-                    args.duration.map(|secs| Duration::from_secs(secs)),
-                    logs_senders,
-                    debug_senders,
-                    args.debug_level.map(Into::into),
-                    program_dump_sender,
-                    signal_launched,
-                    signal_ended,
-                ));
+                distribution_launched =
+                    smol::block_on(melodium_distribution::launch_listen_unsecure(
+                        SocketAddr::new(
+                            args.ip.unwrap_or_else(|| Ipv4Addr::LOCALHOST.into()),
+                            args.port,
+                        ),
+                        &Version::parse(melodium::VERSION).unwrap(),
+                        recv_key,
+                        send_key,
+                        loader,
+                        crate::secret_sources(),
+                        args.wait.map(|secs| Duration::from_secs(secs)),
+                        args.duration.map(|secs| Duration::from_secs(secs)),
+                        logs_senders,
+                        debug_senders,
+                        args.debug_level.map(Into::into),
+                        program_dump_sender,
+                        signal_launched,
+                        signal_ended,
+                    ));
             }
             (true, Some(_), Some(_)) | (true, None, Some(_)) | (true, Some(_), None) => {
                 eprintln!(
                     "{}: unsecure mode or localhost certs or both certificate and key can be provided, but not all",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
         }
     } else {
@@ -902,17 +926,17 @@ fn dist(args: Dist) {
                     Ok(cert) => cert,
                     Err(err) => {
                         eprintln!("{}: '{certificate}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
                 let key_content = match std::fs::read(&key) {
                     Ok(key) => key,
                     Err(err) => {
                         eprintln!("{}: '{key}': {err}", "error".bold().red());
-                        return;
+                        exit(1);
                     }
                 };
-                smol::block_on(melodium_distribution::launch_listen(
+                distribution_launched = smol::block_on(melodium_distribution::launch_listen(
                     SocketAddr::new(ip, args.port),
                     &cert_content,
                     &key_content,
@@ -936,39 +960,40 @@ fn dist(args: Dist) {
                     "{}: ip address to bind on, certificate, and key must be specified together",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
             (true, Some(ip), None, None) => {
-                smol::block_on(melodium_distribution::launch_listen_unsecure(
-                    SocketAddr::new(ip, args.port),
-                    &Version::parse(melodium::VERSION).unwrap(),
-                    recv_key,
-                    send_key,
-                    loader,
-                    crate::secret_sources(),
-                    args.wait.map(|secs| Duration::from_secs(secs)),
-                    args.duration.map(|secs| Duration::from_secs(secs)),
-                    logs_senders,
-                    debug_senders,
-                    args.debug_level.map(Into::into),
-                    program_dump_sender,
-                    signal_launched,
-                    signal_ended,
-                ));
+                distribution_launched =
+                    smol::block_on(melodium_distribution::launch_listen_unsecure(
+                        SocketAddr::new(ip, args.port),
+                        &Version::parse(melodium::VERSION).unwrap(),
+                        recv_key,
+                        send_key,
+                        loader,
+                        crate::secret_sources(),
+                        args.wait.map(|secs| Duration::from_secs(secs)),
+                        args.duration.map(|secs| Duration::from_secs(secs)),
+                        logs_senders,
+                        debug_senders,
+                        args.debug_level.map(Into::into),
+                        program_dump_sender,
+                        signal_launched,
+                        signal_ended,
+                    ));
             }
             (true, _, Some(_), Some(_)) | (true, _, Some(_), None) | (true, _, None, Some(_)) => {
                 eprintln!(
                     "{}: certificate and key cannot be provided if unsecure mode enabled",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
             (true, None, _, _) => {
                 eprintln!(
                     "{}: ip address to bind on must be specified",
                     "error".bold().red()
                 );
-                return;
+                exit(1);
             }
         }
     }
@@ -1012,6 +1037,14 @@ fn dist(args: Dist) {
 
     if let Some(interruption) = interruption {
         exit(interruption.exit_code());
+    }
+
+    if !distribution_launched {
+        eprintln!(
+            "{}: no distribution was launched, see the logs for the reason",
+            "error".bold().red()
+        );
+        exit(1);
     }
 }
 

@@ -72,3 +72,24 @@ async fn send(request: RequestBuilder, authorization: &str) -> Result<Response, 
     .await
     .map_err(|err: reqwest::Error| err.to_string())
 }
+
+/// The client of the API at `url`, signing in with `token`.
+pub(crate) async fn api(url: &str, token: &str) -> Result<melodium_api_client::Api, String> {
+    let api = melodium_api_client::Api::new(client()?.clone(), url);
+    api.set_token(token).await.map_err(describe)?;
+    Ok(api)
+}
+
+/// What an error of the API says, as the engine reports it.
+pub(crate) fn describe(error: melodium_api_client::ApiError) -> String {
+    match error {
+        melodium_api_client::ApiError::HttpError { status, body } => {
+            let reason = status.canonical_reason().unwrap_or("");
+            match body {
+                None => format!("API {} error: {reason}", status.as_u16()),
+                Some(body) => format!("API {} error: {reason}: {body}", status.as_u16()),
+            }
+        }
+        other => other.to_string(),
+    }
+}

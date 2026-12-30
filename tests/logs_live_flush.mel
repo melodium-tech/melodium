@@ -1,7 +1,7 @@
 #!/usr/bin/env melodium
 #! name = logs_live_flush
-#! version = 0.11.1
-#! require = std:0.11.1 process:0.11.1
+#! version = 0.11.2
+#! require = std:0.11.2 process:0.11.2
 
 use std/engine/util::startup
 use std/engine/log::logInfoMessage

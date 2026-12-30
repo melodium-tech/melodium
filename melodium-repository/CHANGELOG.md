@@ -1,6 +1,10 @@
 
 # Changelog
 
+## [v0.11.2] (2026-12-18)
+
+- Downloading packages with the aws-lc-rs crypto provider, instead of ring, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with servers offering it (#181).
+
 ## [v0.11.0] (2026-10-15)
 
 - Downloading packages with trillium-client on smol, instead of http-client on async-std (#104).

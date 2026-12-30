@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 // the shortened `MELODIUM_DIST_TEARDOWN_TIMEOUT_SECS` this harness configures - before
 // replying. The run must still complete and produce the expected reply; a regression
 // here manifests as the connection being cut and `reply.log` never being written.
+// The run lasting less than the sleep means the command did not really run.
 const DIST_PORT: &str = "28053";
 const RECV_KEY: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const SEND_KEY: &str = "ffffffff-1111-2222-3333-444444444444";
@@ -22,6 +23,20 @@ const GROUP_ID: &str = "4b5c6d7e-8f90-4bcd-8ef1-23456789abcd";
 // as long as real work is progressing, rather than being torn down on a fixed schedule.
 const TEARDOWN_TIMEOUT_SECS: u64 = 3;
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
+const SLEEP: Duration = Duration::from_secs(8);
+
+/// Command sleeping for `SLEEP`, as Mélodium literals of its program and arguments:
+/// Windows has no `sleep`.
+fn sleep_command() -> (&'static str, &'static str) {
+    if cfg!(windows) {
+        (
+            r#""powershell""#,
+            r#"["-NoProfile", "-Command", "Start-Sleep -Seconds 8"]"#,
+        )
+    } else {
+        (r#""sleep""#, r#"["8"]"#)
+    }
+}
 
 fn main() {
     let _ = std::fs::remove_file("failure.log");
@@ -45,18 +60,26 @@ fn main() {
 
     sleep(Duration::from_millis(500));
 
+    let (program, arguments) = sleep_command();
+    let started = Instant::now();
     let mut melodium = Command::new("melodium")
         .env("MELODIUM_GROUP_ID", GROUP_ID)
         .arg("run")
+        .arg("--parse-arguments")
         .arg("process_distributed_slow.mel")
         .arg("--distrib_port")
         .arg(DIST_PORT)
+        .arg("--program")
+        .arg(program)
+        .arg("--arguments")
+        .arg(arguments)
         .env("MELODIUM_SECRET_DIST_REMOTE_KEY", RECV_KEY)
         .env("MELODIUM_SECRET_DIST_SELF_KEY", SEND_KEY)
         .spawn()
         .expect("failed to launch Mélodium executable");
 
     let orchestrator_status = wait_with_timeout(&mut melodium, RUN_TIMEOUT);
+    let run_duration = started.elapsed();
     let dist_exited_naturally = wait_with_timeout(&mut melodium_distrib, RUN_TIMEOUT);
 
     let _ = melodium.kill();
@@ -116,6 +139,14 @@ fn main() {
             );
             exit(1);
         }
+    }
+
+    if run_duration < SLEEP {
+        eprintln!(
+            "Failure, the run lasted {run_duration:?}, less than the {SLEEP:?} of the worker's \
+             command, which did not really run"
+        );
+        exit(1);
     }
 
     eprintln!("process_distributed_slow passed");

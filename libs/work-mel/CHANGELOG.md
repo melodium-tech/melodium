@@ -1,6 +1,24 @@
 
 # Changelog
 
+## Unreleased
+
+- The types exchanged with api.melodium.tech are the ones of `melodium-api-types`, in `work/api` and `work/reporting`, instead of copies. A distribution response carries the `ExecutionRunDistributionAccess` of the API, `api::Access` being the engine's own, with what it decides about the connection. Run requests have the `cache_scope` field of the API, not sent for now.
+- The reports and the status of runs (start, reporting request, launched, ended, program details) go through `melodium-api-client`. A refusal of the API is described as before. Requests for which the token is wiped after use (`distant`, secrets) and the usage samples keep their own, since the client keeps its token as a plain string (#193).
+
+## [v0.11.2] (2026-12-18)
+
+- Adding `metrics`, sampling the usage of the machine of a run and reporting it to api.melodium.tech, on Linux, macOS and Windows (#188).
+- Adding `work/vulnerability`: `matchVulnerabilities` asks api.melodium.tech for the vulnerabilities of an SBOM the run pushed as evidence, leaving out what its `vex` evidence excludes, and `|evidence_file` names such files. `vex` is documented as a kind of evidence (#184).
+- Breaking: `reporting::report_program` takes the upload of the program dump as an `Option<PushSpecs>`, reporting the program details even without one (#189).
+- `restoreCache` restores caches on Windows, where extracting them always failed with "Access is denied" (fixed in `fs-mel`), and the warning of a cache not restored names the step that failed: decompressing, extracting, or renaming the extracted archive into place, with the removal of what was there when it failed too (#190).
+- Adding GPU needs: `work/resources::Gpu`, built with `|gpu(count)`, `|gpu_model(count, model)` or `|gpu_spec(count, vendor, model, memory)`, given to `distant` as `gpu` for the engine itself and to containers with `|container_with_gpu` and `|service_container_with_gpu`, and sent as `gpu` in the request of the worker and its containers. Counts add up across the engine and its containers, each GPU is dedicated to whoever declared it, and all the GPU needs of one request must fit one machine, so one GPU model. Compose refuses GPU needs for now (#142).
+- Adding `|windows_distribution(name)` and `|windows_distribution_version(name, version)` to `work/resources/system`, a Windows installation type as the `InstallationType` of the registry gives it, lowercased with hyphens: `server` (Desktop Experience), `server-core` or `client` (#173).
+- Compose starts executor containers with their idle command as entrypoint, instead of as command: images whose entrypoint is a program, such as Trivy's (`trivy`), ran it with the idle command as arguments and stopped at once, leaving executors nothing to exec into (#185).
+- Adding `work/resources/source`: `Source` and `|source(repository, revision, reference, path)`, the source a run builds from as the program declares it, an empty part being one not given. `distant` takes it as `source` and sends it in the request of the worker with the `program` origin; api.melodium.tech records it on the run, where runs started by the worker inherit it, and in the provenance it signs for the run, marked as the claim of the program (#178).
+- Adding evidence artifacts to `work/artifact`: `pushArtifact` and `pushArtifactFile` take an `evidence` kind (`sbom`, `vulnerability_report`, `test_report`, `license_report`, `other`), and `pushEvidence` pushes a file as evidence of a kind it receives, for programs that only know it while running. api.melodium.tech keeps evidence locked, at least as long as the compliance records of the run, and lists it in the provenance of the run with the SHA-256 of each file, which pushes already compute while uploading (#175).
+- Connecting to the Kubernetes API with the aws-lc-rs crypto provider, instead of ring, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with servers offering it (#181).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `work/artifact`: `pushArtifact` pushes the files of a directory as a run artifact of api.melodium.tech, each file in a track of its own (`std/flow/scatter`), read, scanned for revealed secret values with its path, and uploaded in parts while it is read, with its entrypoint (renders), access, retention and lock; `pushArtifactFile` pushes a single file under its name; `fetchArtifact` writes the files of an artifact of a run, downloaded with resumption and checked against their sha256, a file that differs being removed (#155).

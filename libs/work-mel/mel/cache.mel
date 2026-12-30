@@ -51,8 +51,9 @@ removed and the directory renamed into its place: a damaged or tampered archive 
 `path`.
 
 When there is no cache of that name, or it cannot be restored (the API, the download or the
-extraction fails, the digest differs), `missed` is emitted with a warning giving the reason,
-and `path` is left as it was. A miss is never an error: a program falls back by restoring
+extraction fails, the digest differs, it cannot be put in place), `missed` is emitted with a
+warning giving the reason and the step that failed, and `path` is left as it was, unless it
+was removed and the renaming then failed. A miss is never an error: a program falls back by restoring
 another name on `missed`, or by building what the cache would have held.
 `finished` is emitted in every case.
 
@@ -193,15 +194,47 @@ treatment restoreCache()
     rootRefused.emit -> rootRefusedFinished.value,check -> refusedMissed.a
     notRestored.uncheck -----------------------------> refusedMissed.b,awaited -> finishedOrRefused.b
 
-    // The first reason found is given, those of the archive only once it is downloaded.
-    untarError: trigger<string>()
-    untar.errors -> untarError.stream
+    // The first reason found is given, naming the step that failed, those of the archive only
+    // once it is downloaded.
+    decompressEntry: stringEntry(key="reason")
+    streamDecompressReason: stream<StringMap>()
+    formatDecompressReason: format(format="decompressing its archive failed: {reason}")
+    decompressExplained: trigger<string>()
     decompressReason: releaseBlock<string>()
-    untarReason: releaseBlock<string>()
     download.completed -> decompressReason.leverage
+    decompress.error -> decompressEntry.value,map -> streamDecompressReason.block,stream -> formatDecompressReason.entries,formatted -> decompressExplained.stream,first -> decompressReason.data
+
+    untarError: trigger<string>()
+    untarEntry: stringEntry(key="reason")
+    streamUntarReason: stream<StringMap>()
+    formatUntarReason: format(format="extracting its archive failed: {reason}")
+    untarExplained: trigger<string>()
+    untarReason: releaseBlock<string>()
     download.completed -> untarReason.leverage
-    decompress.error -> decompressReason.data
-    untarError.first -> untarReason.data
+    untar.errors -> untarError.stream,first -> untarEntry.value,map -> streamUntarReason.block,stream -> formatUntarReason.entries,formatted -> untarExplained.stream,first -> untarReason.data
+
+    // Putting in place fails at the renaming, the removal of `path` before it being given when
+    // it failed too.
+    renamePath: stringEntry(key="path")
+    renameReason: stringInsert(key="reason")
+    removalReason: stringInsert(key="removal")
+    streamAfterRemoval: stream<StringMap>()
+    formatAfterRemoval: format(format="renaming `{path}.melodium-restore` to `{path}` failed: {reason} (`{path}` could not be removed first: {removal})")
+    afterRemovalExplained: trigger<string>()
+    targetPath.released -> renamePath.value,map -> renameReason.base,map -> removalReason.base,map -> streamAfterRemoval.block,stream -> formatAfterRemoval.entries,formatted -> afterRemovalExplained.stream
+    rename.error -> renameReason.value
+    removeTarget.error -> removalReason.value
+
+    renameAlone: releaseBlock<StringMap>()
+    streamRenameAlone: stream<StringMap>()
+    formatRenameAlone: format(format="renaming `{path}.melodium-restore` to `{path}` failed: {reason}")
+    renameAloneExplained: trigger<string>()
+    removeTarget.completed -> renameAlone.leverage
+    renameReason.map -> renameAlone.data,released -> streamRenameAlone.block,stream -> formatRenameAlone.entries,formatted -> renameAloneExplained.stream
+
+    reasonOfPlacement: one<string>()
+    afterRemovalExplained.first -> reasonOfPlacement.a
+    renameAloneExplained.first -> reasonOfPlacement.b
     reasonOfRoot: one<string>()
     reasonOfApi: one<string>()
     reasonOfName: one<string>()
@@ -216,7 +249,7 @@ treatment restoreCache()
     decompressReason.released ------------------------------------------------------> reasonOfDownload.b,value -> reasonOfArchive.a
     untarReason.released ------------------------------------------------------------------------------------> reasonOfArchive.b,value -> reasonOfExtraction.a
     digestDiffers.emit -----------------------------------------------------------------------------------------------------------> reasonOfExtraction.b,value -> reasonOfDigest.a
-    rename.error ----------------------------------------------------------------------------------------------------------------------------------------------> reasonOfDigest.b
+    reasonOfPlacement.value -------------------------------------------------------------------------------------------------------------------------------------> reasonOfDigest.b
 
     reasonGiven: releaseBlock<string>()
     warningName: stringEntry(key="name")

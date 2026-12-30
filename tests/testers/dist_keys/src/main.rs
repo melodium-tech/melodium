@@ -28,6 +28,17 @@ fn dist(args: &[&str], env: &[(&str, &str)]) -> Output {
 const RECV_KEY: &str = "4b1f6c8e-7d2a-4f0e-9c3b-1a2b3c4d5e6f";
 const SEND_KEY: &str = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
 
+/// The `dist` runs of this tester all end on their `--wait` timeout, which is not a
+/// run: the worker exits with an error saying no distribution was launched. Keys are
+/// then checked by what the error does *not* say.
+fn assert_wait_timeout_without_key_error(output: &Output) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("no distribution was launched"), "{stderr}");
+    assert!(!stderr.contains("is not a valid key"), "{stderr}");
+    assert!(!stderr.contains("no key given"), "{stderr}");
+}
+
 fn keys_come_from_files_or_environment() {
     let recv = key_file("recv", &format!("{RECV_KEY}\n"));
     let send = key_file("send", SEND_KEY);
@@ -42,8 +53,7 @@ fn keys_come_from_files_or_environment() {
         ],
         &[],
     );
-    assert!(output.status.success(), "{:?}", output);
-    assert!(output.stderr.is_empty(), "{:?}", output);
+    assert_wait_timeout_without_key_error(&output);
 
     let output = dist(
         &["--localhost"],
@@ -52,8 +62,7 @@ fn keys_come_from_files_or_environment() {
             ("MELODIUM_DIST_SEND_KEY", SEND_KEY),
         ],
     );
-    assert!(output.status.success(), "{:?}", output);
-    assert!(output.stderr.is_empty(), "{:?}", output);
+    assert_wait_timeout_without_key_error(&output);
 }
 
 fn key_errors_are_explicit() {
@@ -109,7 +118,7 @@ fn keys_as_arguments_are_deprecated() {
         ],
         &[],
     );
-    assert!(output.status.success(), "{:?}", output);
+    assert_wait_timeout_without_key_error(&output);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("prefer --recv-key-file or MELODIUM_DIST_RECV_KEY"));
     assert!(stderr.contains("prefer --send-key-file or MELODIUM_DIST_SEND_KEY"));
@@ -132,8 +141,9 @@ fn plain_tcp_is_refused_on_other_than_loopback_unless_allowed() {
         &["--localhost", "--disable-tls"][..],
     ] {
         let allowed = dist(args, &keys);
-        assert!(allowed.status.success(), "{:?}", allowed);
-        assert!(String::from_utf8_lossy(&allowed.stderr).contains("TLS is disabled"));
+        assert_wait_timeout_without_key_error(&allowed);
+        let stderr = String::from_utf8_lossy(&allowed.stderr);
+        assert!(stderr.contains("TLS is disabled"), "{stderr}");
     }
 }
 

@@ -1,6 +1,17 @@
 
 # Changelog
 
+## [v0.11.2] (2026-12-18)
+
+- Adding `cicd/steps::checkVulnerabilities`, a step checking on a runner the vulnerabilities api.melodium.tech finds in an SBOM, failing on the severity given by `fail_on` (`cicd/vulnerability::|critical`, `|high`, `|medium`, `|low`), with `on_unavailable` (`|fail` or `|warn`). `cicd/steps::step` takes a `gate` input, and gives `vulnerable`, `gate_passed` and `gate_failed` (#184).
+- Documenting with `cicd/artifact::|evidence` how programs make SBOMs as commands of ordinary steps and push them as `sbom` evidence, the SBOM being the claim of the program that api.melodium.tech matches against known vulnerabilities: Trivy with `--format cyclonedx`, which needs no vulnerability database (`fs` for sources, `rootfs` for binaries built with `cargo auditable`, `image --input` for image archives), `cargo cyclonedx`, `@cyclonedx/cyclonedx-npm` or `npm sbom`, and `cyclonedx-py`; any CycloneDX or SPDX JSON is accepted (#177).
+- Running scripts of GitHub Actions steps without `shell` with Windows PowerShell (`powershell`) on Windows when `pwsh` isn't in `PATH`, as on Windows Server, and giving the scripts Windows PowerShell runs a UTF-8 byte order mark, without which it reads them in the ANSI code page (#172).
+- Running scripts of GitHub Actions steps with `shell: cmd`, called with a wrong file name and quoting (#172).
+- Giving PowerShell scripts of GitHub Actions steps (`pwsh`, `powershell` and the Windows default) the exit code they give, or else the one of the last program they ran, as GitHub does, instead of 0 or 1 (#172).
+- Adding `gpu` to `setupRunner`, the GPUs dedicated to the engine of the worker, built with `work/resources::|gpu`, `|gpu_model` or `|gpu_spec`; containers declare theirs with `work/resources::|container_with_gpu` and `|service_container_with_gpu` (#142).
+- Adding `|evidence(filesystem, path, name, kind)` to `cicd/artifact`: a file of a step pushed as evidence of `kind` (`sbom`, `vulnerability_report`, `test_report`, `license_report`, `other`) once commands succeed, usable in the `artifacts` of `stepOn`, `simpleStep` and their variants, so programs keep as evidence the reports their own tools produce, such as test reports or an SBOM from `cargo cyclonedx`. `Artifact` gains `evidence`, and `unpack` gives it (#176).
+- Adding `source` to `setupRunner`, `simpleStep` and their variants, the source the run of the worker builds from, as the program declares it with `work/resources/source::|source` (#178).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `cicd/artifact`: `Artifact`, `|artifact(filesystem, path, name)` for the files of a directory and `|artifact_file` for a single file, and `artifacts` on `stepOn`, `simpleStep` and their variants, pushed as run artifacts of api.melodium.tech once commands succeed, each in a track of its own, before the step finishes; an artifact that cannot be pushed only logs a warning (#155).

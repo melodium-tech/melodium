@@ -1,7 +1,22 @@
-use serde::{Deserialize, Deserializer, Serialize};
-use std::{collections::HashMap, net::IpAddr};
+//! The API of Cadence.CI, as the engine names its types: the ones of `melodium-api-types`.
+
+use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 use uuid::Uuid;
 
+pub use melodium_api_types::{
+    Arch, ExecutionRunContainerRequest as Container,
+    ExecutionRunDistributionResponse as DistributionResponse, ExecutionRunLocalEnd as LocalEnd,
+    ExecutionRunLocalLaunched as LocalLaunched, ExecutionRunModeRequest as ModeRequest,
+    ExecutionRunRequest as Request, ExecutionRunRequestConfig as RequestConfig,
+    ExecutionRunResponse as Response, ExecutionRunResult as DistributionResult,
+    ExecutionRunServiceContainerRequest as ServiceContainer, ExecutionRunVolume as Volume,
+    ExecutionRunVolumeMount as VolumeMount, Gpu, Os, OsFamily, ServiceMode, Source, SourceOrigin,
+    System, SystemRequest,
+};
+
+/// How to reach the machine of a distributed run, and what the engine decides about the
+/// connection. Only the first four fields are exchanged with the API.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Access {
     pub id: Uuid,
@@ -15,370 +30,28 @@ pub struct Access {
     pub allow_plain_tcp: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Request {
-    pub config: Option<RequestConfig>,
-    pub id: Option<Uuid>,
-    pub organization_id: Option<Uuid>,
-    pub edition: Option<String>,
-    pub version: String,
-    pub mode: ModeRequest,
-    pub max_duration: Option<u32>,
-    pub memory: Option<u32>,
-    pub cpu: Option<u32>,
-    pub storage: Option<u32>,
-    pub arch: Option<Arch>,
-    /// System the worker must run, as `"os": {...}` or `"image": "..."` in the JSON.
-    #[serde(flatten)]
-    pub system: SystemRequest,
-    pub volumes: Vec<Volume>,
-    pub containers: Vec<Container>,
-    pub service_containers: Vec<ServiceContainer>,
-    pub tags: Vec<String>,
-    pub group_id: Option<Uuid>,
-    pub parent_id: Option<Uuid>,
-    #[serde(default)]
-    pub local_exec: bool,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RequestConfig {
-    pub cluster_mode_preference: Option<Vec<ServiceMode>>,
-    pub cluster_mode_requirement: Option<Vec<ServiceMode>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ServiceMode {
-    Shared,
-    Dedicated,
-    SelfManaged,
-    #[serde(other, deserialize_with = "ignore_contents")]
-    Unknown,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ModeRequest {
-    Direct,
-    Distribution,
-    DirectProject { entrypoint: String, project: () },
-    DistributionSecretKey { key: Uuid },
-}
-
-/// CPU architecture, named as in the OCI image specification (`GOARCH` values),
-/// with `wasm32` and `wasm64` for WebAssembly.
-///
-/// The names Rust uses (`x86_64`, `aarch64`, `i686`, `powerpc64le`, `loongarch64`, `mipsel`...) are also read,
-/// but architectures are always written with the OCI names.
-#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum Arch {
-    #[serde(alias = "x86_64")]
-    Amd64,
-    #[serde(alias = "aarch64")]
-    Arm64,
-    #[serde(
-        rename = "386",
-        alias = "x86",
-        alias = "i686",
-        alias = "i586",
-        alias = "i386"
-    )]
-    I386,
-    #[serde(alias = "armv7")]
-    Arm,
-    #[serde(alias = "riscv64gc")]
-    Riscv64,
-    #[serde(alias = "powerpc64le")]
-    Ppc64le,
-    #[serde(alias = "powerpc64")]
-    Ppc64,
-    S390x,
-    #[serde(alias = "loongarch64")]
-    Loong64,
-    Mips,
-    #[serde(alias = "mipsel")]
-    Mipsle,
-    Mips64,
-    #[serde(alias = "mips64el")]
-    Mips64le,
-    #[serde(alias = "wasm")]
-    Wasm32,
-    Wasm64,
-    #[serde(other)]
-    Unknown,
-}
-impl Arch {
-    /// Architecture of the machine this engine runs on.
-    pub fn host() -> Arch {
-        let little = cfg!(target_endian = "little");
-        match env!("ARCH") {
-            "x86_64" => Arch::Amd64,
-            "aarch64" => Arch::Arm64,
-            "x86" => Arch::I386,
-            "arm" => Arch::Arm,
-            "riscv64" => Arch::Riscv64,
-            "powerpc64" if little => Arch::Ppc64le,
-            "powerpc64" => Arch::Ppc64,
-            "s390x" => Arch::S390x,
-            "loongarch64" => Arch::Loong64,
-            "mips" if little => Arch::Mipsle,
-            "mips" => Arch::Mips,
-            "mips64" if little => Arch::Mips64le,
-            "mips64" => Arch::Mips64,
-            "wasm32" => Arch::Wasm32,
-            "wasm64" => Arch::Wasm64,
-            _ => Arch::Unknown,
+impl From<melodium_api_types::ExecutionRunDistributionAccess> for Access {
+    fn from(access: melodium_api_types::ExecutionRunDistributionAccess) -> Self {
+        Access {
+            id: access.id,
+            addresses: access.addresses,
+            port: access.port,
+            key: access.key,
+            disable_tls: false,
+            allow_plain_tcp: false,
         }
     }
 }
 
-impl std::fmt::Display for Arch {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Arch::Amd64 => write!(f, "amd64"),
-            Arch::Arm64 => write!(f, "arm64"),
-            Arch::I386 => write!(f, "386"),
-            Arch::Arm => write!(f, "arm"),
-            Arch::Riscv64 => write!(f, "riscv64"),
-            Arch::Ppc64le => write!(f, "ppc64le"),
-            Arch::Ppc64 => write!(f, "ppc64"),
-            Arch::S390x => write!(f, "s390x"),
-            Arch::Loong64 => write!(f, "loong64"),
-            Arch::Mips => write!(f, "mips"),
-            Arch::Mipsle => write!(f, "mipsle"),
-            Arch::Mips64 => write!(f, "mips64"),
-            Arch::Mips64le => write!(f, "mips64le"),
-            Arch::Wasm32 => write!(f, "wasm32"),
-            Arch::Wasm64 => write!(f, "wasm64"),
-            _ => write!(f, "unknown"),
+impl From<Access> for melodium_api_types::ExecutionRunDistributionAccess {
+    fn from(access: Access) -> Self {
+        melodium_api_types::ExecutionRunDistributionAccess {
+            id: access.id,
+            addresses: access.addresses,
+            port: access.port,
+            key: access.key,
         }
     }
-}
-
-/// What the worker runs on: an operating system described by its characteristics,
-/// or one exact machine image. Both cannot be given at once.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum System {
-    /// Operating system the worker must run.
-    Os(Os),
-    /// Name of the machine image the worker must boot from, resolved by whatever spawns the worker (never a container image).
-    Image(String),
-}
-
-/// The system need of a request, `None` when the request has no specific need.
-///
-/// It is written as an `os` or an `image` field of the request, and a request with both is refused.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "SystemFields", into = "SystemFields")]
-pub struct SystemRequest(pub Option<System>);
-
-#[derive(Serialize, Deserialize)]
-struct SystemFields {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    os: Option<Os>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    image: Option<String>,
-}
-
-impl TryFrom<SystemFields> for SystemRequest {
-    type Error = String;
-    fn try_from(fields: SystemFields) -> Result<Self, Self::Error> {
-        match (fields.os, fields.image) {
-            (None, None) => Ok(SystemRequest(None)),
-            (Some(os), None) => Ok(SystemRequest(Some(System::Os(os)))),
-            (None, Some(image)) => Ok(SystemRequest(Some(System::Image(image)))),
-            (Some(_), Some(_)) => Err(
-                "an operating system and a machine image cannot be requested together".to_string(),
-            ),
-        }
-    }
-}
-
-impl From<SystemRequest> for SystemFields {
-    fn from(request: SystemRequest) -> Self {
-        match request.0 {
-            None => SystemFields {
-                os: None,
-                image: None,
-            },
-            Some(System::Os(os)) => SystemFields {
-                os: Some(os),
-                image: None,
-            },
-            Some(System::Image(image)) => SystemFields {
-                os: None,
-                image: Some(image),
-            },
-        }
-    }
-}
-
-impl std::fmt::Display for System {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            System::Os(os) => write!(f, "{os}"),
-            System::Image(image) => write!(f, "image {image}"),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Os {
-    pub family: OsFamily,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub distribution: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-}
-
-impl std::fmt::Display for Os {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.family)?;
-        if let Some(distribution) = &self.distribution {
-            write!(f, " {distribution}")?;
-        }
-        if let Some(version) = &self.version {
-            write!(f, " {version}")?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum OsFamily {
-    Linux,
-    Windows,
-    Macos,
-    Freebsd,
-    Openbsd,
-    Netbsd,
-    Solaris,
-    Illumos,
-    Aix,
-    Ibmi,
-    Zos,
-    #[serde(other)]
-    Unknown,
-}
-
-impl std::fmt::Display for OsFamily {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            OsFamily::Linux => write!(f, "linux"),
-            OsFamily::Windows => write!(f, "windows"),
-            OsFamily::Macos => write!(f, "macos"),
-            OsFamily::Freebsd => write!(f, "freebsd"),
-            OsFamily::Openbsd => write!(f, "openbsd"),
-            OsFamily::Netbsd => write!(f, "netbsd"),
-            OsFamily::Solaris => write!(f, "solaris"),
-            OsFamily::Illumos => write!(f, "illumos"),
-            OsFamily::Aix => write!(f, "aix"),
-            OsFamily::Ibmi => write!(f, "ibmi"),
-            OsFamily::Zos => write!(f, "zos"),
-            _ => write!(f, "unknown"),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Volume {
-    pub name: String,
-    pub storage: u32,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Container {
-    pub name: String,
-    pub image: String,
-    pub pull_secret: String,
-    /// Name of the secret stored on api.melodium.tech holding the pull secret, given at boot.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pull_secret_name: Option<String>,
-    pub memory: u32,
-    pub cpu: u32,
-    pub storage: u32,
-    /// Architecture the container requires, none meaning the one of the machine the worker runs on.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arch: Option<Arch>,
-    pub mounts: Vec<VolumeMount>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ServiceContainer {
-    pub name: String,
-    pub image: String,
-    pub pull_secret: String,
-    /// Name of the secret stored on api.melodium.tech holding the pull secret, given at boot.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pull_secret_name: Option<String>,
-    pub memory: u32,
-    pub cpu: u32,
-    pub storage: u32,
-    /// Architecture the container requires, none meaning the one of the machine the worker runs on.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arch: Option<Arch>,
-    pub mounts: Vec<VolumeMount>,
-    pub env: HashMap<String, String>,
-    /// Variables given by the secrets stored on api.melodium.tech, by variable name, given at boot.
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub secret_env: HashMap<String, String>,
-    pub command: Option<Vec<String>>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct VolumeMount {
-    pub name: String,
-    pub mount_point: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Response {
-    Ok(Uuid),
-    Error(Vec<String>),
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DistributionResponse {
-    Started(Option<Access>),
-    Error(Vec<String>),
-}
-
-fn ignore_contents<'de, D>(deserializer: D) -> Result<(), D::Error>
-where
-    D: Deserializer<'de>,
-{
-    // Ignore any content at this part of the json structure
-    let _ = deserializer.deserialize_ignored_any(serde::de::IgnoredAny);
-
-    // Return unit as our 'Unknown' variant has no args
-    Ok(())
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DistributionResult {
-    Success(Option<Vec<String>>),
-    Failure(Option<Vec<String>>),
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct LocalEnd {
-    pub run_id: Uuid,
-    pub result: DistributionResult,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct LocalLaunched {
-    pub run_id: Uuid,
-    pub response: DistributionResponse,
 }
 
 #[cfg(test)]
@@ -391,7 +64,7 @@ mod tests {
             id: None,
             organization_id: None,
             edition: None,
-            version: "0.11.1".to_string(),
+            version: "0.11.2".to_string(),
             mode: ModeRequest::Direct,
             max_duration: None,
             memory: None,
@@ -399,6 +72,7 @@ mod tests {
             storage: None,
             arch: None,
             system: SystemRequest(None),
+            gpu: None,
             volumes: vec![],
             containers: vec![],
             service_containers: vec![],
@@ -406,7 +80,35 @@ mod tests {
             group_id: None,
             parent_id: None,
             local_exec: false,
+            source: None,
+            cache_scope: None,
         }
+    }
+
+    #[test]
+    fn source_serialization() {
+        let mut request = request();
+        let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("source").is_none());
+
+        request.source = Some(Source {
+            repository: Some("https://gitlab.com/melodium/melodium.git".to_string()),
+            revision: Some("1f316f6c".to_string()),
+            reference: None,
+            path: None,
+            origin: SourceOrigin::Program,
+        });
+        let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(
+            json["source"],
+            serde_json::json!({
+                "repository": "https://gitlab.com/melodium/melodium.git",
+                "revision": "1f316f6c",
+                "origin": "program"
+            })
+        );
+        let unknown: Source = serde_json::from_str(r#"{"origin": "satellite"}"#).unwrap();
+        assert_eq!(unknown.origin, SourceOrigin::Unknown);
     }
 
     #[test]
@@ -469,6 +171,74 @@ mod tests {
         json["os"] = serde_json::json!({"family": "linux"});
         json["image"] = serde_json::json!("nixos-ci");
         assert!(serde_json::from_value::<Request>(json).is_err());
+    }
+
+    #[test]
+    fn gpu_serialization() {
+        let mut request = request();
+        let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("gpu").is_none());
+
+        request.gpu = Some(Gpu {
+            count: 1,
+            vendor: Some("nvidia".to_string()),
+            model: Some("L4".to_string()),
+            memory: Some(24000),
+        });
+        request.containers.push(Container {
+            name: "torch".to_string(),
+            image: "pytorch/pytorch".to_string(),
+            pull_secret: "{}".to_string(),
+            pull_secret_name: None,
+            memory: 8000,
+            cpu: 2000,
+            storage: 20000,
+            arch: None,
+            mounts: vec![],
+            gpu: Some(Gpu {
+                count: 2,
+                vendor: None,
+                model: None,
+                memory: None,
+            }),
+        });
+        let json = serde_json::to_value(&request).unwrap();
+        assert_eq!(
+            json["gpu"],
+            serde_json::json!({"count": 1, "vendor": "nvidia", "model": "L4", "memory": 24000})
+        );
+        assert_eq!(
+            json["containers"][0]["gpu"],
+            serde_json::json!({"count": 2, "vendor": null, "model": null, "memory": null})
+        );
+
+        let back: Request = serde_json::from_value(json).unwrap();
+        assert_eq!(back.gpu, request.gpu);
+        assert_eq!(back.containers[0].gpu, request.containers[0].gpu);
+    }
+
+    #[test]
+    fn gpu_display() {
+        let mut gpu = Gpu {
+            count: 1,
+            vendor: None,
+            model: None,
+            memory: None,
+        };
+        assert_eq!(gpu.to_string(), "1 GPU");
+        gpu.count = 2;
+        gpu.model = Some("L4".to_string());
+        assert_eq!(gpu.to_string(), "2 L4 GPUs");
+        gpu.count = 1;
+        gpu.memory = Some(16000);
+        assert_eq!(gpu.to_string(), "1 L4 GPU of at least 16000 MB");
+        gpu.count = 2;
+        gpu.vendor = Some("nvidia".to_string());
+        gpu.memory = Some(24000);
+        assert_eq!(
+            gpu.to_string(),
+            "2 nvidia L4 GPUs of at least 24000 MB each"
+        );
     }
 
     #[test]
