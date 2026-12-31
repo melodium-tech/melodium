@@ -1,10 +1,10 @@
 use crate::{Context, Data, Function, Identifier, Model, Treatment};
-use itertools::Itertools;
 use melodium_common::descriptor::{
     Collection as CommonCollection, Entry, Identified, Identifier as CommonIdentifier,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::HashSet;
+use std::hash::Hash;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -68,38 +68,52 @@ impl Collection {
         self.elements
     }
 
+    /// Elements the entrypoint uses, directly or not, each once and after the ones it uses itself,
+    /// the entrypoint being last.
     pub fn from_entrypoint(collection: &CommonCollection, entrypoint: &CommonIdentifier) -> Self {
-        let mut identifiers: VecDeque<CommonIdentifier> = VecDeque::new();
+        let identifiers = used_first(entrypoint, |identifier| {
+            collection
+                .get(&identifier.into())
+                .map(|element| element.uses())
+                .unwrap_or_default()
+        });
 
-        if let Some(element) = collection.get(&entrypoint.into()) {
-            let mut prepending_identifiers = element.uses();
-            while !prepending_identifiers.is_empty() {
-                prepending_identifiers
-                    .iter()
-                    .rev()
-                    .for_each(|id| identifiers.push_front(id.clone()));
-
-                let mut new_identifiers = Vec::new();
-                for id in &prepending_identifiers {
-                    if let Some(element) = collection.get(&id.into()) {
-                        new_identifiers.extend(element.uses());
-                    }
-                }
-
-                prepending_identifiers = new_identifiers;
-            }
+        Self {
+            elements: identifiers
+                .iter()
+                .filter_map(|identifier| {
+                    collection.get(&identifier.into()).map(|entry| entry.into())
+                })
+                .collect(),
         }
-
-        identifiers.push_back(entrypoint.clone());
-
-        let elements = identifiers
-            .iter()
-            .unique()
-            .filter_map(|identifier| collection.get(&identifier.into()).map(|entry| entry.into()))
-            .collect();
-
-        Self { elements }
     }
+}
+
+/// `root` and everything it uses, directly or not, each once and after what it uses itself.
+///
+/// `uses` is called once for each, whatever the number of paths leading to it: following every
+/// path takes a time and memory growing exponentially with the depth of programs.
+fn used_first<T: Clone + Eq + Hash>(root: &T, uses: impl Fn(&T) -> Vec<T>) -> Vec<T> {
+    let mut ordered = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stack = vec![(root.clone(), false)];
+
+    while let Some((element, uses_done)) = stack.pop() {
+        if uses_done {
+            ordered.push(element);
+        } else if seen.insert(element.clone()) {
+            let used = uses(&element);
+            stack.push((element, true));
+            stack.extend(
+                used.into_iter()
+                    .rev()
+                    .filter(|used| !seen.contains(used))
+                    .map(|used| (used, false)),
+            );
+        }
+    }
+
+    ordered
 }
 
 impl From<&CommonCollection> for Collection {
@@ -115,5 +129,44 @@ impl From<&CommonCollection> for Collection {
                 })
                 .collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::used_first;
+    use std::cell::Cell;
+
+    #[test]
+    fn elements_come_once_after_what_they_use() {
+        let uses = |element: &&str| match *element {
+            "main" => vec!["a", "b", "a"],
+            "a" => vec!["c"],
+            "b" => vec!["a", "d"],
+            "d" => vec!["c"],
+            _ => vec![],
+        };
+        assert_eq!(used_first(&"main", uses), ["c", "a", "d", "b", "main"]);
+    }
+
+    #[test]
+    fn elements_are_followed_once_whatever_the_paths_to_them() {
+        // 2^64 paths lead to the last one.
+        let calls = Cell::new(0);
+        let ordered = used_first(&0u32, |level| {
+            calls.set(calls.get() + 1);
+            if *level < 64 {
+                vec![level + 1, level + 1]
+            } else {
+                vec![]
+            }
+        });
+        assert_eq!(ordered, (0..=64).rev().collect::<Vec<_>>());
+        assert_eq!(calls.get(), 65);
+    }
+
+    #[test]
+    fn elements_using_each_other_end() {
+        assert_eq!(used_first(&0, |element| vec![1 - element]), [1, 0]);
     }
 }
