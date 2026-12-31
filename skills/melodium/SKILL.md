@@ -213,6 +213,44 @@ This reads: `startup.trigger` → `emit.trigger`; `emit.emit` → `generate.leng
 - `string` — UTF-8 text of variable size; not a vector of chars.
 - `void` — carries no value, only signals existence.
 
+### String literals
+
+| Form     | Syntax    | Content                                                      |
+|----------|-----------|--------------------------------------------------------------|
+| Standard | `"…"`     | Backslash escapes are interpreted (`\n`, `\"`, `\\`)          |
+| Raw      | `${{…}}`  | Taken verbatim, line breaks included, without any escaping   |
+
+These three literals hold the same text:
+
+```mel
+"hello\nworld\n"
+
+${{hello
+world
+}}
+
+${{{{hello
+world
+}}}}
+```
+
+A raw string opens with `$` and any number of `{`, and ends at the first run of as many `}`. Use more braces than the longest run of `}` in the content: `${{{{ … }}}}` can contain `}}`. The content cannot start with `{` nor end with `}`, as these would count as part of the delimiters: put a space or a line break in between.
+
+Use raw strings for content with backslashes, quotes, line breaks or embedded code, such as shell scripts and JavaScript:
+
+```mel
+use javascript::JavaScriptEngine
+
+model Transformer() : JavaScriptEngine
+{
+    code = ${{
+        function process(line) {
+            return line.split(/\s+/).reverse().join(' ');
+        }
+    }}
+}
+```
+
 ### Parameterised types
 
 `Vec<T>`, `Option<T>` are built-in. Common library types: `Map<K,V>` (`std/data/map`), `StringMap` (`std/data/string_map`), `Json` (`json`), `HttpStatus` (`http/status`), etc.

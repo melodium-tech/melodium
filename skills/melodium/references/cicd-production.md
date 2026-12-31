@@ -101,7 +101,7 @@ Pipelines with many steps should report through a treatment of their own, postin
 
 ## Shell scripts in Mélodium strings
 
-- `${{...}}` strings end at the first `}}`. Break the line between two closing braces, `{setup}` at the end of a string included.
+- `${{...}}` strings end at the first `}}`. When the script contains `}}`, use more braces on both sides: `${{{{...}}}}`. Whatever their number, put a space or a line break between the braces of the string and a script starting with `{` or ending with `}`, such as one ending with `{setup}`.
 - `|format` replaces `{name}`: shell expansions such as `${VAR}` conflict with it. Write `$VAR`, or keep `|format` for a short wrapper and give the script as one of its entries.
 - Start scripts with `set -e`, and with `set -o pipefail` when they pipe to `tee`. `pipefail` needs `bash`.
 
