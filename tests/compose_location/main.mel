@@ -54,6 +54,26 @@ treatment service_at_once()
     startup.trigger -> serviceRunner.trigger
 }
 
+// The service container lasts as long as the step.
+treatment service_long()
+  model dispatcher: CicdDispatchEngine(location="compose")
+{
+    startup()
+    serviceRunner[dispatcher=dispatcher](script="exec sleep 60")
+    startup.trigger -> serviceRunner.trigger
+}
+
+// Two workers requested at the same time.
+treatment together()
+  model dispatcher: CicdDispatchEngine(location="compose")
+{
+    startup()
+    first: simpleStep[dispatcher=dispatcher](name="first", image="ubuntu:noble", commands=|raw_commands(["echo FIRST-RAN"]))
+    second: simpleStep[dispatcher=dispatcher](name="second", image="ubuntu:noble", commands=|raw_commands(["echo SECOND-RAN"]))
+    startup.trigger -> first.trigger
+    startup.trigger -> second.trigger
+}
+
 treatment serviceRunner[dispatcher: CicdDispatchEngine](script: string)
   input trigger: Block<void>
   model runner: CicdRunnerEngine()

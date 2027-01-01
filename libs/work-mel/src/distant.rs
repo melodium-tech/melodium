@@ -280,6 +280,7 @@ impl DistantEngine {
                         )
                         .await;
                     }
+                    possible_errors.extend(worker.remove().await.err());
                     possible_errors
                 };
 
@@ -491,6 +492,10 @@ impl DistantEngine {
 /// and api.melodium.tech is told of its end, when there is a token, once it has ended.
 /// When a container ends while the worker is up, Compose stops everything: the error names that container,
 /// with its exit code and its last lines, the values of secrets being masked.
+/// Each worker is a Compose project of its own, named `melodium-<run id>`, or `<name>-<run id>` with the value of
+/// the `COMPOSE_PROJECT_NAME` environment variable as name. Its containers and its network are removed once it has ended,
+/// even when it failed or was interrupted. They are left behind when the engine itself is killed (SIGKILL):
+/// `podman compose -p <project> down` removes them.
 /// The output of Compose is displayed when the `MELODIUM_COMPOSE_DEBUG` environment variable is `true`.
 ///
 /// It should be noted that the CPU and memory requirements for the Mélodium engine and possible containers are cumulative.

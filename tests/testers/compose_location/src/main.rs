@@ -56,6 +56,18 @@ mod unix {
                 "secrets_printed_by_a_service_ending_at_once_are_masked",
                 secrets_printed_by_a_service_ending_at_once_are_masked,
             ),
+            (
+                "workers_starting_together_are_apart",
+                workers_starting_together_are_apart,
+            ),
+            (
+                "interrupted_worker_leaves_nothing",
+                interrupted_worker_leaves_nothing,
+            ),
+            (
+                "stopped_worker_leaves_nothing",
+                stopped_worker_leaves_nothing,
+            ),
         ])
     }
 
@@ -105,6 +117,16 @@ mod unix {
 
         /// Runs `command`, which must end within `limit`.
         fn run(&self, command: &mut Command, limit: Duration) -> Run {
+            self.run_then(command, limit, |_| {})
+        }
+
+        /// Same as `run`, giving its process to `started`.
+        fn run_then(
+            &self,
+            command: &mut Command,
+            limit: Duration,
+            started: impl FnOnce(u32),
+        ) -> Run {
             // To files, as pipes would need to be read while the run is watched.
             let output = self.directory.join("output");
             let errors = self.directory.join("errors");
@@ -115,6 +137,7 @@ mod unix {
                 .stderr(std::fs::File::create(&errors).unwrap())
                 .spawn()
                 .expect("failed to launch Mélodium executable");
+            started(child.id());
             let status = loop {
                 if let Some(status) = child.try_wait().unwrap() {
                     break status;
@@ -147,12 +170,32 @@ mod unix {
             let _ = std::fs::write(self.directory.join("stop"), "");
         }
 
-        /// Containers still running.
-        fn running_containers(&self) -> Vec<String> {
-            self.list("containers")
-                .into_iter()
-                .filter(|(_, state)| state == "running")
-                .map(|(name, _)| name)
+        /// Asserts that no container nor network is left, waiting for a removal still going on.
+        fn assert_nothing_left(&self) {
+            let start = Instant::now();
+            loop {
+                let left: Vec<(String, String)> = ["projects", "containers", "networks"]
+                    .iter()
+                    .flat_map(|kind| self.list(kind))
+                    .collect();
+                if left.is_empty() {
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(20), "left: {left:?}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+
+        /// Projects `compose up` was called for.
+        fn projects(&self) -> Vec<String> {
+            let calls = std::fs::read_to_string(self.directory.join("calls")).unwrap();
+            calls
+                .lines()
+                .filter(|call| call.starts_with("compose") && call.contains(" up "))
+                .map(|call| {
+                    let (_, name) = call.split_once("--project-name ").expect("no project name");
+                    name.split(' ').next().unwrap().to_string()
+                })
                 .collect()
         }
 
@@ -205,7 +248,7 @@ mod unix {
         assert_eq!(received, 20_000, "lines received");
         assert!(run.output.contains("debug: chatty: THE-END"), "last line");
         assert!(run.status.success(), "{}", run.status);
-        assert_eq!(machine.running_containers(), Vec::<String>::new());
+        machine.assert_nothing_left();
     }
 
     fn chatty_worker() {
@@ -247,7 +290,7 @@ mod unix {
             "{}",
             requests[2].1
         );
-        assert_eq!(machine.running_containers(), Vec::<String>::new());
+        machine.assert_nothing_left();
     }
 
     /// A worker ending on a failure, long after its start, is told as such to the API.
@@ -280,6 +323,7 @@ mod unix {
             body.contains(r#""result":{"failure":["Compose exit code 137"]}"#),
             "{body}"
         );
+        machine.assert_nothing_left();
     }
 
     const PASSWORD: &str = "compose-password-sentinel";
@@ -314,6 +358,7 @@ mod unix {
         // Those Compose stopped are not blamed.
         assert!(!run.output.contains("container `ci`"));
         assert!(!run.output.contains("Compose exited with code"));
+        machine.assert_nothing_left();
     }
 
     /// Asserts that no value of a secret is in what `run` displayed, nor in what the API got,
@@ -375,5 +420,73 @@ mod unix {
         assert_eq!(path, "/execution/run/launched");
         assert!(body.contains("SERVICE-BROKE"), "{body}");
         assert_masked(&run, &api);
+        machine.assert_nothing_left();
+    }
+
+    /// Two workers requested at the same time have each their project, named as Compose accepts,
+    /// after the one the user gives.
+    fn workers_starting_together_are_apart() {
+        for (prefix, expected) in [(None, "melodium-"), (Some("My.Project"), "my-project-")] {
+            let machine = Machine::new("together");
+            let mut command = machine.command("together");
+            if let Some(prefix) = prefix {
+                command.env("COMPOSE_PROJECT_NAME", prefix);
+            }
+            let run = machine.run(&mut command, Duration::from_secs(60));
+            assert!(run.status.success(), "{}", run.status);
+            assert!(run.output.contains("debug: first: FIRST-RAN"));
+            assert!(run.output.contains("debug: second: SECOND-RAN"));
+
+            let projects = machine.projects();
+            assert_eq!(projects.len(), 2);
+            assert_ne!(projects[0], projects[1]);
+            for project in projects {
+                assert!(project.starts_with(expected), "{project}");
+                assert!(
+                    project
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c)),
+                    "{project}"
+                );
+            }
+            machine.assert_nothing_left();
+        }
+    }
+
+    /// Runs `entrypoint`, sending SIGTERM `signals` times once its worker has been up for a while.
+    fn interrupted(machine: &Machine, entrypoint: &str, signals: usize) -> Run {
+        let mut command = with_secrets(machine, entrypoint);
+        let ports = machine.directory.join("ports");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let pid: u32 = receiver.recv().unwrap();
+            while std::fs::read_dir(&ports).map_or(true, |mut ports| ports.next().is_none()) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            std::thread::sleep(Duration::from_secs(3));
+            for _ in 0..signals {
+                let _ = tester::signal(pid, tester::SIGTERM);
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        });
+        machine.run_then(&mut command, Duration::from_secs(60), |pid| {
+            sender.send(pid).unwrap()
+        })
+    }
+
+    /// Interrupted once, the engine stops at the end of its grace period, the step still running.
+    fn interrupted_worker_leaves_nothing() {
+        let machine = Machine::new("interrupted");
+        let run = interrupted(&machine, "service_long", 1);
+        assert_eq!(run.status.code(), Some(143));
+        machine.assert_nothing_left();
+    }
+
+    /// Interrupted twice, the engine stops at once: what it started is still removed.
+    fn stopped_worker_leaves_nothing() {
+        let machine = Machine::new("stopped");
+        let run = interrupted(&machine, "service_long", 2);
+        assert_eq!(run.status.code(), Some(143));
+        machine.assert_nothing_left();
     }
 }

@@ -27,6 +27,8 @@ use std::{
 };
 use std::{fmt::Display, process::Stdio, sync::OnceLock};
 use uuid::Uuid;
+#[cfg(feature = "real")]
+use zeroize::Zeroizing;
 
 static IMAGES_PULL_SOURCE: OnceLock<String> = OnceLock::new();
 
@@ -74,6 +76,10 @@ const OUTPUT_TIMEOUT: Duration = Duration::from_secs(2);
 const KEPT_LINES: usize = 200;
 #[cfg(feature = "real")]
 const KEPT_LINE_BYTES: usize = 4096;
+
+/// Time given to Compose to remove what it created for a worker.
+#[cfg(feature = "real")]
+const REMOVAL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Lines displayed of a container that ended by itself.
 #[cfg(feature = "real")]
@@ -172,6 +178,147 @@ async fn read_lines(mut output: impl AsyncRead + Unpin, mut each: impl FnMut(Str
     give(&mut line);
 }
 
+/// Project of the worker whose run is `id`, which Compose prefixes names with.
+///
+/// Each worker has its own: Compose removes and recreates what a project already has, so workers
+/// starting together in the same one break one another. `prefix` comes from
+/// `COMPOSE_PROJECT_NAME`, and its characters Compose does not accept become `-`.
+#[cfg(any(feature = "real", test))]
+fn project_name(prefix: Option<&str>, id: &Uuid) -> String {
+    let prefix = prefix.unwrap_or_default().to_lowercase().replace(
+        |c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-',
+        "-",
+    );
+    match prefix.trim_start_matches(['_', '-']) {
+        "" => format!("melodium-{id}"),
+        prefix => format!("{prefix}-{id}"),
+    }
+}
+
+/// What Compose creates for a worker: its containers and their network.
+///
+/// Removed with `remove`, or when dropped, as happens when the engine is stopped.
+#[cfg(feature = "real")]
+struct Deployment {
+    executor: Executor,
+    project: String,
+    /// What is given to Compose, for it to know what to remove. Contains the values of secrets.
+    specification: Zeroizing<String>,
+    /// Group of the processes of `compose up`, while it is there.
+    up: Option<u32>,
+    removed: bool,
+}
+
+#[cfg(feature = "real")]
+impl Deployment {
+    /// Command running Compose on this project.
+    fn compose(&self, args: &[&str]) -> std::process::Command {
+        let mut command = std::process::Command::new(self.executor.to_string());
+        command
+            .args(["compose", "-f", "-", "--project-name", &self.project])
+            .args(args)
+            .env("COMPOSE_ANSI", "never");
+        // On its own, as an interruption from the terminal reaches every process of the group:
+        // the worker gets the same grace period as the engine.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        command
+    }
+
+    /// Starts Compose with the specification, to create everything.
+    fn up(&mut self, worker: &str) -> std::io::Result<Child> {
+        let mut command = Command::from(self.compose(&[
+            "up",
+            "--quiet-pull",
+            "--abort-on-container-exit",
+            "--no-color",
+            "--force-recreate",
+            "--exit-code-from",
+            worker,
+        ]));
+        // Inputs and outputs set before the conversion are not kept.
+        let child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        self.up = Some(child.id());
+        Ok(child)
+    }
+
+    /// Ends `compose up` if it is still there: the executor only runs Compose, which would go on
+    /// without it.
+    fn end_up(&mut self) {
+        if let Some(_group) = self.up.take() {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            unsafe {
+                libc::killpg(_group as i32, libc::SIGTERM);
+            }
+        }
+    }
+
+    /// Removes everything, telling why if it cannot be.
+    async fn remove(mut self) -> Result<(), String> {
+        self.end_up();
+        let down = async {
+            let mut child = Command::from(self.compose(&["down"]))
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|err| err.to_string())?;
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(self.specification.as_bytes()).await;
+                let _ = stdin.close().await;
+            }
+            let output = child.output().await.map_err(|err| err.to_string())?;
+            if output.status.success() {
+                Ok(())
+            } else {
+                Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+            }
+        };
+        let result = within(REMOVAL_TIMEOUT, down).await.unwrap_or_else(|| {
+            Err(format!(
+                "not done within {} seconds",
+                REMOVAL_TIMEOUT.as_secs()
+            ))
+        });
+        self.removed = true;
+        result.map_err(|err| {
+            format!(
+                "what Compose created for project '{}' could not be removed: {err}",
+                self.project
+            )
+        })
+    }
+}
+
+#[cfg(feature = "real")]
+impl Drop for Deployment {
+    /// Leaves the removal to a process that outlives this one, which may be exiting.
+    fn drop(&mut self) {
+        if self.removed {
+            return;
+        }
+        self.end_up();
+        let child = self
+            .compose(&["down"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(mut child) = child {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = std::io::Write::write_all(&mut stdin, self.specification.as_bytes());
+            }
+        }
+    }
+}
+
 /// A container beside the one of the worker.
 #[cfg(feature = "real")]
 struct Companion {
@@ -210,6 +357,7 @@ pub struct Worker {
     companions: Vec<Companion>,
     child: Child,
     masker: Masker,
+    deployment: Deployment,
 }
 
 #[cfg(feature = "real")]
@@ -224,7 +372,16 @@ impl Worker {
             smol::Timer::after(TEARDOWN_TIMEOUT).await;
             None
         };
-        smol::future::or(async { Some(self.child.status().await) }, teardown).await
+        let status = smol::future::or(async { Some(self.child.status().await) }, teardown).await;
+        if status.is_some() {
+            self.deployment.up = None;
+        }
+        status
+    }
+
+    /// Removes the containers of the worker and their network, telling why if they cannot be.
+    pub async fn remove(self) -> Result<(), String> {
+        self.deployment.remove().await
     }
 
     /// Gives the containers whose end stopped the worker, once Compose has ended.
@@ -1050,180 +1207,205 @@ pub async fn compose(
         );
     }
 
-    match Command::new(executor.to_string())
-        .args(&[
-            "compose",
-            "-f",
-            "-",
-            "up",
-            "--quiet-pull",
-            "--abort-on-container-exit",
-            "--no-color",
-            "--force-recreate",
-            "--exit-code-from",
-            melodium_service_name.as_str(),
-        ])
-        .env("COMPOSE_ANSI", "never")
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
+    let mut deployment = Deployment {
+        executor,
+        project: project_name(
+            std::env::var("COMPOSE_PROJECT_NAME").ok().as_deref(),
+            &request.id.unwrap_or_default(),
+        ),
+        specification: Zeroizing::new(
+            serde_yaml::to_string(&compose_spec).map_err(|err| vec![err.to_string()])?,
+        ),
+        up: None,
+        removed: false,
+    };
+    if enable_debug {
+        eprintln!("Project: {}", deployment.project);
+    }
+
+    let mut child = deployment
+        .up(&melodium_service_name)
+        .map_err(|err| vec![err.to_string()])?;
+    let stdout = Output::follow("Stdout", child.stdout.take(), enable_debug, masker.clone());
+    let stderr = Output::follow("Stderr", child.stderr.take(), enable_debug, masker.clone());
+
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| vec!["Unable to get executor stdin".to_string()])?;
+    stdin
+        .write_all(deployment.specification.as_bytes())
+        .await
+        .map_err(|err| vec![err.to_string()])?;
+    let _ = stdin.close().await;
+    drop(stdin);
+
+    let mut success = false;
+    let mut timeout = 0;
+    while child
+        .try_status()
+        .map_err(|err| vec![err.to_string()])?
+        .is_none()
     {
-        Ok(mut child) => {
-            let stdout =
-                Output::follow("Stdout", child.stdout.take(), enable_debug, masker.clone());
-            let stderr =
-                Output::follow("Stderr", child.stderr.take(), enable_debug, masker.clone());
-
-            if let Some(stdin) = child.stdin.take() {
-                {
-                    let mut stdin = stdin;
-                    stdin
-                        .write_all(
-                            serde_yaml::to_string(&compose_spec)
-                                .map_err(|err| vec![err.to_string()])?
-                                .as_bytes(),
-                        )
-                        .await
-                        .map_err(|err| vec![err.to_string()])?;
-                    let _ = stdin.close().await;
-                }
-
-                let mut success = false;
-                let mut timeout = 0;
-                while child
-                    .try_status()
-                    .map_err(|err| vec![err.to_string()])?
-                    .is_none()
-                {
-                    if let Ok(output) = Command::new(executor.to_string())
-                        .args(&[
-                            "inspect",
-                            "--format",
-                            "{{ .State.Running }}",
-                            melodium_service_name.as_str(),
-                        ])
-                        .output()
-                        .await
-                    {
-                        let status = String::from_utf8_lossy(output.stdout.as_slice())
-                            .trim()
-                            .to_string();
-                        if enable_debug {
-                            eprintln!(
-                                "Status: {:?}",
-                                String::from_utf8_lossy(output.stdout.as_slice())
-                            );
-                        }
-                        if status.as_str() == "true" {
-                            success = true;
-                            break;
-                        }
-                    }
-                    smol::Timer::after(Duration::from_secs(1)).await;
-                    timeout += 1;
-
-                    // Do not wait more than 10 minutes to launch
-                    if timeout > 600 {
-                        break;
-                    }
-                }
-
-                if success {
-                    let binding = match Command::new(executor.to_string())
-                        .args(&["port", melodium_service_name.as_str(), "8080/tcp"])
-                        .output()
-                        .await
-                    {
-                        Ok(output) if output.status.success() => {
-                            if enable_debug {
-                                eprintln!("Port: {}", String::from_utf8_lossy(&output.stdout));
-                            }
-                            let port = String::from_utf8_lossy(&output.stdout)
-                                .split_once(':')
-                                .ok_or_else(|| vec!["Unable to get exposed port".to_string()])?
-                                .1
-                                .trim()
-                                .to_string();
-                            port.parse::<u16>().map_err(|err| vec![err.to_string()])?
-                        }
-                        Ok(output) => {
-                            return Err(vec![String::from_utf8_lossy(&output.stderr).to_string()])
-                        }
-                        Err(err) => return Err(vec![err.to_string()]),
-                    };
-
-                    if enable_debug {
-                        let _ = Command::new(executor.to_string())
-                            .args(["info"])
-                            .stdout(Stdio::inherit())
-                            .stderr(Stdio::inherit())
-                            .output()
-                            .await;
-                        let _ = Command::new(executor.to_string())
-                            .args(["container", "ls", "-a"])
-                            .stdout(Stdio::inherit())
-                            .stderr(Stdio::inherit())
-                            .output()
-                            .await;
-                        let _ = Command::new(executor.to_string())
-                            .args(["network", "ls"])
-                            .stdout(Stdio::inherit())
-                            .stderr(Stdio::inherit())
-                            .output()
-                            .await;
-                    }
-
-                    let access = Access {
-                        id: request.id.unwrap_or_default(),
-                        addresses: vec![bind_ip],
-                        port: binding,
-                        key: access_key,
-                        // Containers are reached through a network local to this host.
-                        disable_tls: bind_ip != Ipv4Addr::LOCALHOST,
-                        allow_plain_tcp: bind_ip != Ipv4Addr::LOCALHOST,
-                    };
-
-                    if enable_debug {
-                        // Without its key, an authentication secret.
-                        eprintln!(
-                            "Access: {:?} port {}, TLS {}",
-                            access.addresses,
-                            access.port,
-                            if access.disable_tls {
-                                "disabled"
-                            } else {
-                                "enabled"
-                            }
-                        );
-                    }
-
-                    Ok((
-                        access,
-                        Worker {
-                            executor,
-                            container: melodium_service_name,
-                            companions,
-                            child,
-                            masker,
-                        },
-                    ))
-                } else {
-                    let _ = child.kill();
-                    match child.status().await {
-                        Ok(status) => Err(vec![
-                            stdout.last_lines().await.join("\n"),
-                            stderr.last_lines().await.join("\n"),
-                            format!("Executor '{executor}' exit code: {status}"),
-                        ]),
-                        Err(err) => Err(vec![err.to_string()]),
-                    }
-                }
-            } else {
-                Err(vec!["Unable to get executor stdin".to_string()])
+        if let Ok(output) = Command::new(executor.to_string())
+            .args(&[
+                "inspect",
+                "--format",
+                "{{ .State.Running }}",
+                melodium_service_name.as_str(),
+            ])
+            .output()
+            .await
+        {
+            let status = String::from_utf8_lossy(output.stdout.as_slice())
+                .trim()
+                .to_string();
+            if enable_debug {
+                eprintln!(
+                    "Status: {:?}",
+                    String::from_utf8_lossy(output.stdout.as_slice())
+                );
+            }
+            if status.as_str() == "true" {
+                success = true;
+                break;
             }
         }
-        Err(err) => Err(vec![err.to_string()]),
+        smol::Timer::after(Duration::from_secs(1)).await;
+        timeout += 1;
+
+        // Do not wait more than 10 minutes to launch
+        if timeout > 600 {
+            break;
+        }
+    }
+
+    if success {
+        let binding = match Command::new(executor.to_string())
+            .args(&["port", melodium_service_name.as_str(), "8080/tcp"])
+            .output()
+            .await
+        {
+            Ok(output) if output.status.success() => {
+                if enable_debug {
+                    eprintln!("Port: {}", String::from_utf8_lossy(&output.stdout));
+                }
+                let port = String::from_utf8_lossy(&output.stdout)
+                    .split_once(':')
+                    .ok_or_else(|| vec!["Unable to get exposed port".to_string()])?
+                    .1
+                    .trim()
+                    .to_string();
+                port.parse::<u16>().map_err(|err| vec![err.to_string()])?
+            }
+            Ok(output) => return Err(vec![String::from_utf8_lossy(&output.stderr).to_string()]),
+            Err(err) => return Err(vec![err.to_string()]),
+        };
+
+        if enable_debug {
+            let _ = Command::new(executor.to_string())
+                .args(["info"])
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .output()
+                .await;
+            let _ = Command::new(executor.to_string())
+                .args(["container", "ls", "-a"])
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .output()
+                .await;
+            let _ = Command::new(executor.to_string())
+                .args(["network", "ls"])
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .output()
+                .await;
+        }
+
+        let access = Access {
+            id: request.id.unwrap_or_default(),
+            addresses: vec![bind_ip],
+            port: binding,
+            key: access_key,
+            // Containers are reached through a network local to this host.
+            disable_tls: bind_ip != Ipv4Addr::LOCALHOST,
+            allow_plain_tcp: bind_ip != Ipv4Addr::LOCALHOST,
+        };
+
+        if enable_debug {
+            // Without its key, an authentication secret.
+            eprintln!(
+                "Access: {:?} port {}, TLS {}",
+                access.addresses,
+                access.port,
+                if access.disable_tls {
+                    "disabled"
+                } else {
+                    "enabled"
+                }
+            );
+        }
+
+        Ok((
+            access,
+            Worker {
+                executor,
+                container: melodium_service_name,
+                companions,
+                child,
+                masker,
+                deployment,
+            },
+        ))
+    } else {
+        if matches!(child.try_status(), Ok(Some(_))) {
+            deployment.up = None;
+        }
+        deployment.end_up();
+        let _ = child.kill();
+        let mut errors = match child.status().await {
+            Ok(status) => vec![
+                stdout.last_lines().await.join("\n"),
+                stderr.last_lines().await.join("\n"),
+                format!("Executor '{executor}' exit code: {status}"),
+            ],
+            Err(err) => vec![err.to_string()],
+        };
+        errors.extend(deployment.remove().await.err());
+        Err(errors)
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+
+    const ID: Uuid = Uuid::from_u128(0x21421421_2142_4142_8142_142142142142);
+
+    #[test]
+    fn each_worker_has_its_own_project() {
+        assert_ne!(
+            project_name(None, &Uuid::new_v4()),
+            project_name(None, &Uuid::new_v4())
+        );
+    }
+
+    #[test]
+    fn projects_have_names_compose_accepts() {
+        for (prefix, expected) in [
+            (None, "melodium-21421421-2142-4142-8142-142142142142"),
+            (Some(""), "melodium-21421421-2142-4142-8142-142142142142"),
+            (Some("--"), "melodium-21421421-2142-4142-8142-142142142142"),
+            (Some("ci"), "ci-21421421-2142-4142-8142-142142142142"),
+            (
+                Some("_My Project.1"),
+                "my-project-1-21421421-2142-4142-8142-142142142142",
+            ),
+            (Some("été"), "t--21421421-2142-4142-8142-142142142142"),
+        ] {
+            assert_eq!(project_name(prefix, &ID), expected);
+        }
     }
 }
 
