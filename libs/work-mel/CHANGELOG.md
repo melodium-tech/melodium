@@ -10,6 +10,7 @@
 - When a container ends while a worker started by Compose is up, `distant` gives on `errors` its name in the program, its exit code and its last lines, with or without a token: nothing told why the worker stopped. What containers print is masked before it is displayed in debug mode or sent to api.melodium.tech, as it is in the log. `compose::compose` takes what masks it (#216).
 - Each worker started by Compose has its own project, named after its run, with `COMPOSE_PROJECT_NAME` as prefix when it is set. Workers starting together were in the same project and could break one another. Containers and their network are removed once the worker has ended, failed or was interrupted: they were left behind. Compose runs in a process group of its own, so that Ctrl+C leaves the worker the grace period of the engine (#214).
 - Breaking: volumes requested with `|volume` belong to one worker with Compose too, and are removed once it has ended, failed or was interrupted, as are the anonymous volumes of its containers, such as the one of the `postgres` image. Workers declaring a volume of the same name shared it, and later runs found its content (#218).
+- Reading the outputs of commands run in containers until their end: once the process exited, what was still in its pipes could be lost, up to 64 KB (#212).
 
 ## [v0.11.2] (2026-12-18)
 
