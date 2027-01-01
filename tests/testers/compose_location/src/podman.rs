@@ -14,7 +14,10 @@
 //! - `ports/<name>`: port given to a container;
 //! - `pids/<name>`: process running a container;
 //! - `projects/<name>`: containers of a project, one per line;
-//! - `networks/<name>`.
+//! - `networks/<name>`;
+//! - `specifications/<project>`: what `compose up` was given, kept after the end;
+//! - `volumes/<name>`: those of the specification, named after the project, and an anonymous one
+//!   per container, as the image of `postgres` asks for, named after the container.
 //!
 //! Everything is killed once a file named `stop` is there.
 
@@ -100,6 +103,13 @@ pub fn main() -> ! {
             exit(0)
         }
         ["exec", args @ ..] => exec(args),
+        ["rm", "--force", "--volumes", names @ ..] => {
+            for name in names {
+                remove_container(name);
+                remove_state(&format!("volumes/{}", anonymous(name)));
+            }
+            exit(0)
+        }
         other => {
             eprintln!("Error: the stand-in does not know {other:?}");
             exit(125)
@@ -311,28 +321,44 @@ fn remove_state(path: &str) {
     let _ = std::fs::remove_file(state(path));
 }
 
-/// Stops and removes the containers of `project`, then what it has.
-fn down(project: &str, _args: &[&str]) -> ! {
+/// Name of the anonymous volume of the container `name`.
+fn anonymous(name: &str) -> String {
+    format!("anonymous-of-{name}")
+}
+
+/// Stops the container `name` and removes it, its anonymous volume being left.
+fn remove_container(name: &str) {
+    // Those without a process do nothing.
+    if let Some(pid) = read_state(&format!("pids/{name}")) {
+        let pid = pid.parse().unwrap();
+        let start = Instant::now();
+        // Fails once the process does not exist anymore.
+        while tester::signal(pid, 0).is_ok() {
+            let signal = if start.elapsed() > Duration::from_secs(10) {
+                9
+            } else {
+                tester::SIGTERM
+            };
+            let _ = tester::signal(pid, signal);
+            sleep(Duration::from_millis(100));
+        }
+    }
+    for kind in ["containers", "finished", "ports", "pids"] {
+        remove_state(&format!("{kind}/{name}"));
+    }
+}
+
+/// Removes the containers of `project`, then what it has, volumes being kept unless asked for.
+fn down(project: &str, args: &[&str]) -> ! {
     specification();
     let containers = read_state(&format!("projects/{project}")).unwrap_or_default();
-    for name in containers.lines() {
-        // Those without a process do nothing.
-        if let Some(pid) = read_state(&format!("pids/{name}")) {
-            let pid = pid.parse().unwrap();
-            let start = Instant::now();
-            // Fails once the process does not exist anymore.
-            while tester::signal(pid, 0).is_ok() {
-                let signal = if start.elapsed() > Duration::from_secs(10) {
-                    9
-                } else {
-                    tester::SIGTERM
-                };
-                let _ = tester::signal(pid, signal);
-                sleep(Duration::from_millis(100));
+    containers.lines().for_each(remove_container);
+    if args.contains(&"--volumes") {
+        for volume in std::fs::read_dir(state("volumes")).into_iter().flatten() {
+            let volume = volume.unwrap().file_name().to_string_lossy().to_string();
+            if volume.starts_with(&format!("{project}_")) {
+                remove_state(&format!("volumes/{volume}"));
             }
-        }
-        for kind in ["containers", "finished", "ports", "pids"] {
-            remove_state(&format!("{kind}/{name}"));
         }
     }
     remove_state(&format!("networks/{project}_default"));
@@ -357,6 +383,19 @@ fn up(project: &str) -> ! {
         .collect();
     write_state(&format!("projects/{project}"), &containers.join("\n"));
     write_state(&format!("networks/{project}_default"), "");
+    write_state(
+        &format!("specifications/{project}"),
+        &serde_yaml::to_string(&specification).unwrap(),
+    );
+    for volume in specification["volumes"].as_mapping().into_iter().flatten() {
+        write_state(
+            &format!("volumes/{project}_{}", volume.0.as_str().unwrap()),
+            "",
+        );
+    }
+    for name in containers {
+        write_state(&format!("volumes/{}", anonymous(name)), "");
+    }
 
     noise(std::io::stdout());
     noise(std::io::stderr());

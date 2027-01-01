@@ -195,13 +195,15 @@ fn project_name(prefix: Option<&str>, id: &Uuid) -> String {
     }
 }
 
-/// What Compose creates for a worker: its containers and their network.
+/// What Compose creates for a worker: its containers, their network and their volumes.
 ///
 /// Removed with `remove`, or when dropped, as happens when the engine is stopped.
 #[cfg(feature = "real")]
 struct Deployment {
     executor: Executor,
     project: String,
+    /// Names of the containers, those depending on others first.
+    containers: Vec<String>,
     /// What is given to Compose, for it to know what to remove. Contains the values of secrets.
     specification: Zeroizing<String>,
     /// Group of the processes of `compose up`, while it is there.
@@ -264,7 +266,16 @@ impl Deployment {
     async fn remove(mut self) -> Result<(), String> {
         self.end_up();
         let down = async {
-            let mut child = Command::from(self.compose(&["down"]))
+            // Anonymous volumes, such as the one of the `postgres` image, belong to no project:
+            // only removing their container with them does it. What fails here is left to Compose.
+            let _ = Command::new(self.executor.to_string())
+                .args(["rm", "--force", "--volumes"])
+                .args(&self.containers)
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output()
+                .await;
+            let mut child = Command::from(self.compose(&["down", "--volumes"]))
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
@@ -305,8 +316,29 @@ impl Drop for Deployment {
             return;
         }
         self.end_up();
-        let child = self
-            .compose(&["down"])
+        // Same commands as `remove`, one after the other.
+        #[cfg(unix)]
+        let mut command = {
+            use std::os::unix::process::CommandExt;
+            let mut command = std::process::Command::new("/bin/sh");
+            command
+                .args([
+                    "-c",
+                    r#"executor=$1 project=$2; shift 2
+                    "$executor" rm --force --volumes "$@" < /dev/null
+                    exec "$executor" compose -f - --project-name "$project" down --volumes"#,
+                    "sh",
+                    &self.executor.to_string(),
+                    &self.project,
+                ])
+                .args(&self.containers)
+                .env("COMPOSE_ANSI", "never")
+                .process_group(0);
+            command
+        };
+        #[cfg(not(unix))]
+        let mut command = self.compose(&["down", "--volumes"]);
+        let child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -379,7 +411,7 @@ impl Worker {
         status
     }
 
-    /// Removes the containers of the worker and their network, telling why if they cannot be.
+    /// Removes the containers of the worker, their network and their volumes, telling why if they cannot be.
     pub async fn remove(self) -> Result<(), String> {
         self.deployment.remove().await
     }
@@ -1081,7 +1113,7 @@ pub async fn compose(
         );
     }
 
-    let companions = request
+    let companions: Vec<Companion> = request
         .containers
         .iter()
         .map(|container| Companion {
@@ -1216,6 +1248,13 @@ pub async fn compose(
         specification: Zeroizing::new(
             serde_yaml::to_string(&compose_spec).map_err(|err| vec![err.to_string()])?,
         ),
+        containers: std::iter::once(melodium_service_name.clone())
+            .chain(
+                companions
+                    .iter()
+                    .map(|companion| companion.container.clone()),
+            )
+            .collect(),
         up: None,
         removed: false,
     };

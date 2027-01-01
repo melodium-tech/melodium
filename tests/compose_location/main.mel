@@ -12,7 +12,9 @@ use std/engine/util::startup
 use std/ops/option::|wrap
 use std/secret::|locate
 use work/resources::|container
+use work/resources::|mount
 use work/resources::|service_container
+use work/resources::|volume
 
 // A step lasting for 12 seconds, then printing 20,000 lines, a little over 2 MB.
 treatment chatty()
@@ -72,6 +74,30 @@ treatment together()
     second: simpleStep[dispatcher=dispatcher](name="second", image="ubuntu:noble", commands=|raw_commands(["echo SECOND-RAN"]))
     startup.trigger -> first.trigger
     startup.trigger -> second.trigger
+}
+
+// Two workers, one after the other, each with its own volume named "data".
+treatment volumes()
+  model dispatcher: CicdDispatchEngine(location="compose")
+{
+    startup()
+    one: volumeRunner[dispatcher=dispatcher](name="one", command="echo ONE-RAN")
+    two: volumeRunner[dispatcher=dispatcher](name="two", command="echo TWO-RAN")
+    startup.trigger -> one.trigger,finished -> two.trigger
+}
+
+treatment volumeRunner[dispatcher: CicdDispatchEngine](name: string, command: string)
+  input trigger: Block<void>
+  output finished: Block<void>
+  model runner: CicdRunnerEngine()
+{
+    setupRunner[dispatcher=dispatcher, runner=runner](name=name, cpu=500, memory=500, storage=1000, volumes=[|volume("data", 100)],
+        containers=[|container("ci", 500, 500, 1000, _, [|mount("data", "/mnt/data")], "ubuntu:noble", _)])
+    step: stepOn[runner=runner](name=name, executor_name=|wrap<string>("ci"), commands=|raw_commands([command]))
+    stopRunner[runner=runner]()
+
+    Self.trigger -> setupRunner.trigger,ready -> step.trigger,finished -> stopRunner.trigger
+    step.finished -> Self.finished
 }
 
 treatment serviceRunner[dispatcher: CicdDispatchEngine](script: string)

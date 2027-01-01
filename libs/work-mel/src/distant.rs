@@ -446,6 +446,8 @@ impl DistantEngine {
 /// | `"api"` | Mélodium Services spawn the worker somewhere (container, virtual machine...) |
 /// | `"compose"` | Compose: the worker is a container started on the machine running this engine, with podman or docker (tried in this order) |
 ///
+/// In both locations, a worker has its own volumes, empty when it starts and removed once it has ended.
+///
 /// Compose can only offer what its official image is. Each need is checked before anything is started:
 ///
 /// | Need | Compose accepts | Compose refuses |
@@ -493,9 +495,9 @@ impl DistantEngine {
 /// When a container ends while the worker is up, Compose stops everything: the error names that container,
 /// with its exit code and its last lines, the values of secrets being masked.
 /// Each worker is a Compose project of its own, named `melodium-<run id>`, or `<name>-<run id>` with the value of
-/// the `COMPOSE_PROJECT_NAME` environment variable as name. Its containers and its network are removed once it has ended,
+/// the `COMPOSE_PROJECT_NAME` environment variable as name. Its containers, its network and its volumes are removed once it has ended,
 /// even when it failed or was interrupted. They are left behind when the engine itself is killed (SIGKILL):
-/// `podman compose -p <project> down` removes them.
+/// `podman compose -p <project> down --volumes` removes them.
 /// The output of Compose is displayed when the `MELODIUM_COMPOSE_DEBUG` environment variable is `true`.
 ///
 /// It should be noted that the CPU and memory requirements for the Mélodium engine and possible containers are cumulative.

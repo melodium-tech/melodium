@@ -392,6 +392,11 @@ pub fn mount(name: string, point: string) -> Mount {
 pub struct Volume(pub api::Volume);
 
 /// Build a `Volume` with the given `name` and `storage` size in megabytes.
+///
+/// A volume belongs to the worker it is requested for, where the engine and the containers mounting it share it.
+/// It is empty when the worker starts and is removed once the worker has ended, wherever the worker is spawned:
+/// workers declaring a volume of the same name each have theirs. To give files to another worker or to a later run,
+/// use the artifacts and the caches of `cicd`.
 #[mel_function]
 pub fn volume(name: string, storage: u32) -> Volume {
     Volume(api::Volume { name, storage })

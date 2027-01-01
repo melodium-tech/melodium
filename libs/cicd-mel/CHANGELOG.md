@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- With `location="compose"`, a worker no longer shares its volumes with other workers nor with later runs, see `work` (#218).
+
 ## [v0.11.2] (2026-12-18)
 
 - Adding `cicd/steps::checkVulnerabilities`, a step checking on a runner the vulnerabilities api.melodium.tech finds in an SBOM, failing on the severity given by `fail_on` (`cicd/vulnerability::|critical`, `|high`, `|medium`, `|low`), with `on_unavailable` (`|fail` or `|warn`). `cicd/steps::step` takes a `gate` input, and gives `vulnerable`, `gate_passed` and `gate_failed` (#184).

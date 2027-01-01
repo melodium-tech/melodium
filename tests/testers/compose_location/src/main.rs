@@ -68,6 +68,7 @@ mod unix {
                 "stopped_worker_leaves_nothing",
                 stopped_worker_leaves_nothing,
             ),
+            ("volumes_belong_to_one_worker", volumes_belong_to_one_worker),
         ])
     }
 
@@ -170,11 +171,11 @@ mod unix {
             let _ = std::fs::write(self.directory.join("stop"), "");
         }
 
-        /// Asserts that no container nor network is left, waiting for a removal still going on.
+        /// Asserts that no container, network nor volume is left, waiting for a removal still going on.
         fn assert_nothing_left(&self) {
             let start = Instant::now();
             loop {
-                let left: Vec<(String, String)> = ["projects", "containers", "networks"]
+                let left: Vec<(String, String)> = ["projects", "containers", "networks", "volumes"]
                     .iter()
                     .flat_map(|kind| self.list(kind))
                     .collect();
@@ -487,6 +488,36 @@ mod unix {
         let machine = Machine::new("stopped");
         let run = interrupted(&machine, "service_long", 2);
         assert_eq!(run.status.code(), Some(143));
+        machine.assert_nothing_left();
+    }
+
+    /// Two workers declaring a volume of the same name each have theirs, and none is left.
+    fn volumes_belong_to_one_worker() {
+        let machine = Machine::new("volumes");
+        let run = machine.run(&mut machine.command("volumes"), Duration::from_secs(60));
+        assert!(run.status.success(), "{}", run.status);
+        assert!(run.output.contains("debug: one: ONE-RAN"));
+        assert!(run.output.contains("debug: two: TWO-RAN"));
+
+        let specifications = machine.list("specifications");
+        assert_eq!(specifications.len(), 2, "one project per worker");
+        for (_, specification) in specifications {
+            let specification: serde_yaml::Value = serde_yaml::from_str(&specification).unwrap();
+            // Without a name of its own nor being external, it is named after the project.
+            let volumes = specification["volumes"].as_mapping().unwrap();
+            assert_eq!(volumes.len(), 1);
+            let options = &volumes["volume-custom-data"];
+            assert!(options["name"].is_null() && options["external"].is_null());
+            let (_, container) = specification["services"]
+                .as_mapping()
+                .unwrap()
+                .iter()
+                .find(|(name, _)| name.as_str().unwrap().ends_with("-ci"))
+                .unwrap();
+            let mount = &container["volumes"][0];
+            assert_eq!(mount["source"], "volume-custom-data");
+            assert_eq!(mount["target"], "/mnt/data");
+        }
         machine.assert_nothing_left();
     }
 }
