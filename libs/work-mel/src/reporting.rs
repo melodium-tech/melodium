@@ -32,6 +32,14 @@ pub struct StatusReporting {
 
 pub(crate) static REPORTS_ENABLED: AtomicBool = AtomicBool::new(false);
 pub(crate) static STATUS_ENABLED: AtomicBool = AtomicBool::new(false);
+static REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether this run was asked to be reported, even if it could not be.
+#[cfg(feature = "real")]
+pub(crate) fn requested() -> bool {
+    REQUESTED.load(Ordering::Relaxed)
+}
+
 // Reqwest retry doesn't currently match our needs: multipart form & agnostic host
 const REQUESTS_RETRY: u32 = 3;
 
@@ -44,6 +52,7 @@ pub async fn request_reporting(
     mode: ModeRequest,
     tags: Option<Vec<String>>,
 ) -> Result<(Reporting, StatusReporting), String> {
+    REQUESTED.store(enable_reports || enable_status, Ordering::Relaxed);
     let api = std::sync::Arc::new(http::api(crate::API_URL.as_str(), api_token()).await?);
 
     if enable_status {

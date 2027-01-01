@@ -5,6 +5,7 @@
 
 - The types exchanged with api.melodium.tech are the ones of `melodium-api-types`, in `work/api` and `work/reporting`, instead of copies. A distribution response carries the `ExecutionRunDistributionAccess` of the API, `api::Access` being the engine's own, with what it decides about the connection. Run requests have the `cache_scope` field of the API, not sent for now.
 - The reports and the status of runs (start, reporting request, launched, ended, program details) go through `melodium-api-client`. A refusal of the API is described as before. Requests for which the token is wiped after use (`distant`, secrets) and the usage samples keep their own, since the client keeps its token as a plain string (#193).
+- `distant` no longer gives an error for each worker with `location="compose"` and no token, which is not needed there. It still does when reporting was asked for (`--api-report`). This error and the one of `location="api"` name `MELODIUM_API_TOKEN` (#219).
 
 ## [v0.11.2] (2026-12-18)
 

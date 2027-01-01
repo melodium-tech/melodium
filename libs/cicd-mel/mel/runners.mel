@@ -91,6 +91,8 @@ The `location` of the dispatching engine tells where the worker is spawned:
 | `"api"` | Mélodium Services spawn the worker somewhere (container, virtual machine...) |
 | `"compose"` | Compose: the worker is a container started on the machine running this engine, with podman or docker (tried in this order) |
 
+`"api"` needs a token. `"compose"` does not: with one, workers are also told to api.melodium.tech.
+
 Compose can only offer what its official image is. Each need is checked before anything is started:
 
 | Need | Compose accepts | Compose refuses |

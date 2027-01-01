@@ -187,8 +187,11 @@ impl DistantEngine {
                 Ok(response) => api_errors.push(response.error()),
                 Err(error) => api_errors.push(error),
             }
-        } else {
-            api_errors.push("API address and token missing".into());
+        } else if crate::reporting::requested() {
+            // Compose needs no token by itself.
+            api_errors.push(format!(
+                "{MISSING_TOKEN}: this worker is not reported to api.melodium.tech"
+            ));
         }
 
         let response = crate::compose::compose(request).await;
@@ -349,10 +352,16 @@ impl DistantEngine {
                 }
             }
         } else {
-            Err("API address and token missing".into())
+            Err(format!(
+                "{MISSING_TOKEN}: a token is required for api.melodium.tech to spawn workers, `location=\"compose\"` spawns them on this machine without one"
+            ))
         }
     }
 }
+
+/// What is missing when there is no token, the address of the API having a default value.
+#[cfg(feature = "real")]
+const MISSING_TOKEN: &str = "MELODIUM_API_TOKEN is not set";
 
 /// Request for a distant worker.
 ///
@@ -442,6 +451,8 @@ impl DistantEngine {
 /// |---|---|
 /// | `"api"` | Mélodium Services spawn the worker somewhere (container, virtual machine...) |
 /// | `"compose"` | Compose: the worker is a container started on the machine running this engine, with podman or docker (tried in this order) |
+///
+/// `"api"` needs a token. `"compose"` does not: with one, workers are also told to api.melodium.tech.
 ///
 /// Compose can only offer what its official image is. Each need is checked before anything is started:
 ///

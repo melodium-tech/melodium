@@ -1,0 +1,17 @@
+#!/usr/bin/env melodium
+#! name = compose_without_token
+#! version = 0.11.2
+#! require = std:0.11.2 cicd:0.11.2 process:0.11.2
+
+use cicd/naive::simpleStep
+use cicd/runners::CicdDispatchEngine
+use process/command::|raw_commands
+use std/engine/util::startup
+
+treatment main(const location: string)
+  model dispatcher: CicdDispatchEngine(location=location)
+{
+    startup()
+    quiet: simpleStep[dispatcher=dispatcher](name="quiet", image="ubuntu:noble", commands=|raw_commands(["echo DONE"]))
+    startup.trigger -> quiet.trigger
+}
