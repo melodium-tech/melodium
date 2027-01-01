@@ -1437,6 +1437,14 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
     protocol.close().await;
     probe.cancel().await;
 
+    // The peer closes the connection once it has received everything. Leaving before would lose
+    // what is still on its way when this process is all that keeps its network up, as in a
+    // container.
+    let _ = timeout(teardown_timeout(), async {
+        while protocol.recv_message().await.is_ok() {}
+    })
+    .await;
+
     if let Some(ended) = ended {
         ended().await;
     }

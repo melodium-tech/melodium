@@ -4,6 +4,7 @@ members = [
     "api_secrets",
     "check_rejections",
     "complex_call",
+    "compose_location",
     "crypto_webhooks",
     "dist_keys",
     "distribution_engine_never_started",

@@ -217,19 +217,12 @@ impl DistantEngine {
         }
 
         match response {
-            Ok((access, mut child)) => {
+            Ok((access, mut worker)) => {
                 let finish_notification = async move {
                     let mut possible_errors = Vec::new();
-                    // Once whatever signals shutdown (the container's own worker process
-                    // exiting) has happened, the container itself (a `trap : TERM INT; sleep
-                    // ...d & wait` loop) should tear down near-instantly - this timeout guards
-                    // that teardown handshake, not the job's actual runtime, which this
-                    // `.await` otherwise spans in full.
-                    let status = smol::future::or(async { Some(child.status().await) }, async {
-                        smol::Timer::after(Duration::from_secs(10)).await;
-                        None
-                    })
-                    .await;
+                    // Lasts as long as the worker. Once it has ended, its containers should tear
+                    // down near-instantly: the time given to Compose guards that teardown.
+                    let status = worker.ended().await;
                     let (result, error) = match status {
                         Some(Ok(exit)) if exit.success() => {
                             (api::DistributionResult::Success(None), None)
@@ -484,6 +477,10 @@ impl DistantEngine {
 ///     request.errors -> logRequestErrors.messages
 /// }
 /// ```
+///
+/// With Compose, `errors` stays open for the whole life of the worker: an error met when it ends is given there,
+/// and api.melodium.tech is told of its end, when there is a token, once it has ended.
+/// The output of Compose is displayed when the `MELODIUM_COMPOSE_DEBUG` environment variable is `true`.
 ///
 /// It should be noted that the CPU and memory requirements for the Mélodium engine and possible containers are cumulative.
 /// Also, multiple different architecture cannot be requested for the same worker, so containers in the same request all have to use the same architecture.

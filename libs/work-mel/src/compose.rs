@@ -18,6 +18,13 @@ use core::{
     time::Duration,
 };
 use futures::AsyncWriteExt;
+#[cfg(feature = "real")]
+use futures::{AsyncRead, AsyncReadExt};
+#[cfg(feature = "real")]
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
 use std::{fmt::Display, process::Stdio, sync::OnceLock};
 use uuid::Uuid;
 
@@ -53,7 +60,144 @@ fn detection_timeout() -> Duration {
     })
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// Time given to Compose to tear down once the container of the worker has ended.
+#[cfg(feature = "real")]
+const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Time given to the outputs of Compose to end once it has ended itself: a process it started may
+/// still hold them.
+#[cfg(feature = "real")]
+const OUTPUT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Lines kept of each output of Compose, and the bytes kept of each line.
+#[cfg(feature = "real")]
+const KEPT_LINES: usize = 200;
+#[cfg(feature = "real")]
+const KEPT_LINE_BYTES: usize = 4096;
+
+/// An output of Compose, read until its end whatever happens to the rest, as Compose and the
+/// worker writing through it freeze once nobody reads it. Only the last lines are kept.
+#[cfg(feature = "real")]
+#[derive(Debug)]
+struct Output {
+    lines: Arc<Mutex<VecDeque<String>>>,
+    /// Closed at the end of the output.
+    ended: async_channel::Receiver<()>,
+}
+
+#[cfg(feature = "real")]
+impl Output {
+    /// Reads `output` in a task of its own, printing its lines after `name` if `print` is set.
+    fn follow(
+        name: &'static str,
+        output: Option<impl AsyncRead + Send + Unpin + 'static>,
+        print: bool,
+    ) -> Self {
+        let lines = Arc::new(Mutex::new(VecDeque::with_capacity(KEPT_LINES)));
+        let (ending, ended) = async_channel::bounded(1);
+        if let Some(output) = output {
+            let lines = Arc::clone(&lines);
+            smol::spawn(async move {
+                let _ending = ending;
+                read_lines(output, |line| {
+                    if print {
+                        eprintln!("{name}: {line}");
+                    }
+                    let mut lines = lines.lock().unwrap();
+                    if lines.len() == KEPT_LINES {
+                        lines.pop_front();
+                    }
+                    lines.push_back(line);
+                })
+                .await;
+            })
+            .detach();
+        }
+        Self { lines, ended }
+    }
+
+    /// Gives the last lines of the output, once it has ended or after `OUTPUT_TIMEOUT`.
+    async fn last_lines(&self) -> Vec<String> {
+        within(OUTPUT_TIMEOUT, self.ended.recv()).await;
+        self.lines.lock().unwrap().iter().cloned().collect()
+    }
+}
+
+/// Gives each line of `output` to `each` until its end, cut after `KEPT_LINE_BYTES`.
+#[cfg(feature = "real")]
+async fn read_lines(mut output: impl AsyncRead + Unpin, mut each: impl FnMut(String)) {
+    let mut buffer = vec![0; 8192];
+    let mut line = Vec::new();
+    let mut give = |line: &mut Vec<u8>| {
+        let text = String::from_utf8_lossy(line).trim_end().to_string();
+        line.clear();
+        if !text.is_empty() {
+            each(text);
+        }
+    };
+    loop {
+        // No bytes mean the end of the output.
+        let read = match output.read(&mut buffer).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => read,
+        };
+        for part in buffer[..read].split_inclusive(|byte| *byte == b'\n') {
+            let room = KEPT_LINE_BYTES.saturating_sub(line.len());
+            line.extend_from_slice(&part[..part.len().min(room)]);
+            if part.ends_with(b"\n") {
+                give(&mut line);
+            }
+        }
+    }
+    give(&mut line);
+}
+
+/// A worker started by Compose.
+#[cfg(feature = "real")]
+#[derive(Debug)]
+pub struct Worker {
+    executor: Executor,
+    /// Name of the container of the worker.
+    container: String,
+    child: Child,
+}
+
+#[cfg(feature = "real")]
+impl Worker {
+    /// Waits for Compose to end, for as long as the worker lives.
+    ///
+    /// Once the container of the worker has ended, Compose stops the others and ends by itself.
+    /// Gives none if it did not within `TEARDOWN_TIMEOUT`.
+    pub async fn ended(&mut self) -> Option<std::io::Result<std::process::ExitStatus>> {
+        let teardown = async {
+            container_ended(&self.executor, &self.container).await;
+            smol::Timer::after(TEARDOWN_TIMEOUT).await;
+            None
+        };
+        smol::future::or(async { Some(self.child.status().await) }, teardown).await
+    }
+}
+
+/// Waits for `container` to end.
+#[cfg(feature = "real")]
+async fn container_ended(executor: &Executor, container: &str) {
+    // An executor may fail to answer for a while. A container it still does not know then is
+    // no more.
+    for _ in 0..5 {
+        match Command::new(executor.to_string())
+            .args(["wait", container])
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output()
+            .await
+        {
+            Ok(output) if output.status.success() => return,
+            _ => smol::Timer::after(Duration::from_secs(2)).await,
+        };
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Executor {
     Podman,
     Docker,
@@ -290,7 +434,7 @@ fn executor_service(
 }
 
 #[cfg(feature = "real")]
-pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String>> {
+pub async fn compose(mut request: Request) -> Result<(Access, Worker), Vec<String>> {
     use crate::reporting::REPORTS_ENABLED;
 
     check_needs(&request, Arch::host())?;
@@ -755,6 +899,9 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
         .spawn()
     {
         Ok(mut child) => {
+            let stdout = Output::follow("Stdout", child.stdout.take(), enable_debug);
+            let stderr = Output::follow("Stderr", child.stderr.take(), enable_debug);
+
             if let Some(stdin) = child.stdin.take() {
                 {
                     let mut stdin = stdin;
@@ -767,37 +914,6 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
                         .await
                         .map_err(|err| vec![err.to_string()])?;
                     let _ = stdin.close().await;
-                }
-
-                if enable_debug {
-                    use futures::io::{AsyncBufReadExt, BufReader};
-
-                    if let Some(stdout) = child.stdout.take() {
-                        smol::spawn(async move {
-                            let mut stdout = BufReader::new(stdout);
-                            let mut line = String::new();
-                            while let Ok(_) = stdout.read_line(&mut line).await {
-                                if !line.is_empty() {
-                                    eprintln!("Stdout: {line}");
-                                }
-                                line.clear();
-                            }
-                        })
-                        .detach();
-                    }
-                    if let Some(stderr) = child.stderr.take() {
-                        smol::spawn(async move {
-                            let mut stderr = BufReader::new(stderr);
-                            let mut line = String::new();
-                            while let Ok(_) = stderr.read_line(&mut line).await {
-                                if !line.is_empty() {
-                                    eprintln!("Stderr: {line}");
-                                }
-                                line.clear();
-                            }
-                        })
-                        .detach();
-                    }
                 }
 
                 let mut success = false;
@@ -909,14 +1025,21 @@ pub async fn compose(mut request: Request) -> Result<(Access, Child), Vec<String
                         );
                     }
 
-                    Ok((access, child))
+                    Ok((
+                        access,
+                        Worker {
+                            executor,
+                            container: melodium_service_name,
+                            child,
+                        },
+                    ))
                 } else {
                     let _ = child.kill();
-                    match child.output().await {
-                        Ok(output) => Err(vec![
-                            String::from_utf8_lossy(&output.stdout).to_string(),
-                            String::from_utf8_lossy(&output.stderr).to_string(),
-                            format!("Executor '{}' exit code: {}", executor, output.status),
+                    match child.status().await {
+                        Ok(status) => Err(vec![
+                            stdout.last_lines().await.join("\n"),
+                            stderr.last_lines().await.join("\n"),
+                            format!("Executor '{executor}' exit code: {status}"),
                         ]),
                         Err(err) => Err(vec![err.to_string()]),
                     }

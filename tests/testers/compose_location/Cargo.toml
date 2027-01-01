@@ -1,0 +1,8 @@
+[package]
+name = "compose_location"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde_yaml = "0.9"
+tester = { path = "../tester" }

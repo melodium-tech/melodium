@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- Stopping a distribution closes the connection once everything the distant engine still sends has been received, its last logs included, instead of at once (#212).
+
 ## [v0.11.2] (2026-12-18)
 
 - Connecting with the TLS settings of `melodium-distribution`, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with up-to-date engines, and a classical group with older ones (#181).

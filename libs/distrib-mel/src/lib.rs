@@ -458,8 +458,9 @@ impl DistributionEngine {
         }
 
         if let Some(protocol) = self.protocol.read().await.as_ref() {
+            // Not closed yet: `continuous` does so once it has everything the distant engine
+            // still sends, its last logs for instance, which tells that engine it can leave.
             let _ = protocol.send_message(Message::Ended).await;
-            protocol.close().await;
         }
     }
 

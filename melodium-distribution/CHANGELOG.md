@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- `melodium dist` leaves once the engine that asked for the distribution has received everything and closed the connection: in a container, whose network goes away with it, the last logs were lost when they were not read fast enough (#212).
+
 ## [v0.11.2] (2026-12-18)
 
 - Negotiating the hybrid post-quantum X25519MLKEM768 key exchange (ML-KEM-768 with X25519) on distribution connections, through the aws-lc-rs crypto provider instead of ring, a peer not offering it falling back to a classical group. `server_config`, `client_config` and `crypto_provider` give the TLS settings both ends share (#181).
