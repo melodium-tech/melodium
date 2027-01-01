@@ -1,0 +1,54 @@
+#!/usr/bin/env melodium
+#! name = distribution_cut
+#! version = 0.11.2
+#! require = std:0.11.2 cicd:0.11.2 distrib:0.11.2 net:0.11.2 process:0.11.2 work:0.11.2
+
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::stopRunner
+use cicd/steps::stepOn
+use distrib::start
+use net/ip::|from_ipv4
+use net/ip::|localhost_ipv4
+use process/command::|raw_commands
+use std/data/map::|entry
+use std/engine/log::logError
+use std/engine/log::logInfoMessage
+use std/engine/util::startup
+use std/flow::emit
+use work/access::Access
+use work/access::|new_access
+
+// Runs `quick`, then `first` which the distant engine does not survive, then `second`, on the
+// engine started by `melodium dist`.
+treatment main(
+    const distrib_port: u16,
+    var remote_key: Secret<string> = "env:MELODIUM_SECRET_DIST_REMOTE_KEY",
+    var self_key: Secret<string> = "env:MELODIUM_SECRET_DIST_SELF_KEY",
+    quick: string,
+    first: string,
+    second: string
+)
+  model runner: CicdRunnerEngine()
+{
+    startup()
+    emitAccess: emit<Access>(value=|new_access([|from_ipv4(|localhost_ipv4())], distrib_port, remote_key, self_key))
+    start[distributor=runner](params=|entry<string>("label", "worker"))
+    logStartError: logError(label="start")
+    start.error -> logStartError.message
+
+    quickStep: stepOn[runner=runner](name="quick", commands=|raw_commands([quick]), stop_on_failure=false)
+    firstStep: stepOn[runner=runner](name="first", commands=|raw_commands([first]), stop_on_failure=false)
+    secondStep: stepOn[runner=runner](name="second", commands=|raw_commands([second]), stop_on_failure=false)
+    stopRunner[runner=runner]()
+
+    startup.trigger -> emitAccess.trigger,emit -> start.access,ready -> quickStep.trigger,finished -> firstStep.trigger,finished -> secondStep.trigger,finished -> stopRunner.trigger
+
+    quickSucceeded: logInfoMessage(label="test", message="quick succeeded")
+    quickFailed: logInfoMessage(label="test", message="quick failed")
+    firstSucceeded: logInfoMessage(label="test", message="first succeeded")
+    firstFailed: logInfoMessage(label="test", message="first failed")
+    quickStep.success -> quickSucceeded.trigger
+    quickStep.failed --> quickFailed.trigger
+    firstStep.success -> firstSucceeded.trigger
+    firstStep.failed --> firstFailed.trigger
+}

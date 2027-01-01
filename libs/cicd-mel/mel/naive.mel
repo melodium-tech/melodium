@@ -209,7 +209,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
@@ -342,7 +342,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
@@ -478,7 +478,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
@@ -614,7 +614,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
@@ -782,7 +782,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
@@ -918,7 +918,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
@@ -1056,7 +1056,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
@@ -1196,7 +1196,7 @@ The runner configuration values are:
 - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 - `memory`: memory requested for the worker, in megabytes;
 - `storage`: filesystem storage requested for the worker, in megabytes, raised to the size of the `/mnt/data` volume if smaller;
-- `max_duration`: maximum duration for which the worker will be effective, in seconds;
+- `max_duration`: maximum duration for which the worker will be effective, in seconds, steps still running 10 seconds later being stopped and failing;
 - `tags`: hints given with the worker request, never refusing it (such as `name=build` to name the job of the worker);
 - `source`: the source the run of the worker builds from, as the program declares it (see `work/resources/source::|source`), recorded by api.melodium.tech as the claim of the program;
 - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);

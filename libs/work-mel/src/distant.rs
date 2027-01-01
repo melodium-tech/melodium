@@ -367,7 +367,7 @@ impl DistantEngine {
 /// - `cpu`: CPU amount requested for the worker, in millicores (`1000` means one full CPU, `500` half of it);
 /// - `memory`: memory requested for the worker, in megabytes;
 /// - `storage`: filesystem storage requested for the worker, in megabytes;
-/// - `max_duration`: maximum duration for which the worker will be effective, in seconds;
+/// - `max_duration`: maximum duration for which the worker will be effective, in seconds, what still runs 10 seconds later being stopped and told as failed by `distrib::distribute`;
 ///
 /// - `arch`: hardware architecture the worker must have (should be none if nothing specific is required);
 /// - `edition`: edition of the Mélodium engine the worker must rely on (`standard`, `desktop`, `container`, ...), can be none if nothing specific is required (any edition suits). It is not the container image, which is defined by the distribution requested in `system`; Compose runs the `standard` and `container` editions on an Alpine image, and edition only matters on container targets, workers on virtual machines satisfy any edition;

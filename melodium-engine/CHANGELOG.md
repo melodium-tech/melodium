@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- Adding `interruption::live_within`, living an engine for a given duration at most: it then ends as when interrupted, running tracks getting a grace period before being stopped. `interruption::last_ending` tells which of both happened (#213).
+
 ## [v0.11.1] (2026-11-06)
 
 - Masking the values secret sources give through `masked_values` from their registration (#154).

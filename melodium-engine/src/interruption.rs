@@ -12,11 +12,50 @@ use crate::engine::Engine;
 use core::time::Duration;
 use std::sync::{Arc, Mutex};
 
-static LAST_INTERRUPTION: Mutex<Option<Interruption>> = Mutex::new(None);
+static LAST_ENDING: Mutex<Option<Ending>> = Mutex::new(None);
 
 /// Gives the last interruption handled by `live_until_interrupted` in this process.
 pub fn last_interruption() -> Option<Interruption> {
-    *LAST_INTERRUPTION.lock().unwrap()
+    match last_ending() {
+        Some(Ending::Interrupted(interruption)) => Some(interruption),
+        _ => None,
+    }
+}
+
+/// Gives what made `live_within` end the last engine before it did by itself, in this process.
+pub fn last_ending() -> Option<Ending> {
+    *LAST_ENDING.lock().unwrap()
+}
+
+/// What made an engine end before it did by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// The process was interrupted.
+    Interrupted(Interruption),
+    /// The engine reached the duration it was given.
+    Expired {
+        /// Whether running tracks were stopped, as they did not finish within the grace period.
+        stopped: bool,
+    },
+}
+
+impl Ending {
+    /// Exit code of a process whose engine ended this way: the one of the interruption, or 124,
+    /// as `timeout` gives, at the end of its duration.
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            Ending::Interrupted(interruption) => interruption.exit_code(),
+            Ending::Expired { .. } => 124,
+        }
+    }
+
+    /// Whether running tracks were stopped.
+    pub fn stopped(&self) -> bool {
+        match self {
+            Ending::Interrupted(interruption) => matches!(interruption, Interruption::Stopped(_)),
+            Ending::Expired { stopped } => *stopped,
+        }
+    }
 }
 
 /// How the engine stopped after an interruption.
@@ -87,100 +126,131 @@ pub async fn live_until_interrupted(
     engine: &Arc<dyn Engine>,
     grace: Duration,
 ) -> Option<Interruption> {
+    match live_within(engine, grace, None).await {
+        Some(Ending::Interrupted(interruption)) => Some(interruption),
+        _ => None,
+    }
+}
+
+/// Same as `live_until_interrupted`, for `limit` at most.
+///
+/// At the end of `limit`, the engine ends as on a first interruption: running tracks get `grace`
+/// to finish, then are stopped. Ignored where signals are not handled, as there is no timer.
+pub async fn live_within(
+    engine: &Arc<dyn Engine>,
+    grace: Duration,
+    limit: Option<Duration>,
+) -> Option<Ending> {
     #[cfg(any(unix, windows))]
     {
-        let mut interruptions = match Interruptions::listen() {
-            Some(interruptions) => interruptions,
-            None => {
-                engine.live().await;
-                return None;
-            }
-        };
-        let interruption = live_interruptible(engine, grace, &mut interruptions).await;
-        interruptions.close();
-        if interruption.is_some() {
-            *LAST_INTERRUPTION.lock().unwrap() = interruption;
+        let mut interruptions = Interruptions::listen();
+        let ending = live_interruptible(engine, grace, limit, &mut interruptions).await;
+        if let Some(interruptions) = interruptions {
+            interruptions.close();
         }
-        interruption
+        if ending.is_some() {
+            *LAST_ENDING.lock().unwrap() = ending;
+        }
+        ending
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = grace;
+        let _ = (grace, limit);
         engine.live().await;
         None
     }
+}
+
+/// Gives the next interruption, never if there is none.
+#[cfg(any(unix, windows))]
+async fn next_interruption(interruptions: &mut Option<Interruptions>) -> i32 {
+    if let Some(interruptions) = interruptions {
+        if let Some(signal) = interruptions.next().await {
+            return signal;
+        }
+    }
+    std::future::pending().await
 }
 
 #[cfg(any(unix, windows))]
 async fn live_interruptible(
     engine: &Arc<dyn Engine>,
     grace: Duration,
-    interruptions: &mut Interruptions,
-) -> Option<Interruption> {
+    limit: Option<Duration>,
+    interruptions: &mut Option<Interruptions>,
+) -> Option<Ending> {
     use futures::{pin_mut, select, FutureExt};
     use melodium_common::executive::Level;
 
     let live = engine.live().fuse();
     pin_mut!(live);
 
+    // None at the end of the limit.
     let signal = {
-        let next = interruptions.next().fuse();
-        pin_mut!(next);
+        let next = next_interruption(interruptions).fuse();
+        let limit = async {
+            match limit {
+                Some(limit) => smol::Timer::after(limit).await,
+                None => std::future::pending().await,
+            }
+        }
+        .fuse();
+        pin_mut!(next, limit);
         select! {
             _ = live => return None,
-            signal = next => signal,
-        }
-    };
-    let signal = match signal {
-        Some(signal) => signal,
-        None => {
-            live.await;
-            return None;
+            signal = next => Some(signal),
+            _ = limit => None,
         }
     };
 
-    let grace = Interruptions::grace(signal, grace);
+    let grace = signal.map_or(grace, |signal| Interruptions::grace(signal, grace));
+    let (level, reason) = match signal {
+        Some(signal) => (
+            Level::Warning,
+            format!("interrupted by {}", signal_name(signal)),
+        ),
+        None => (
+            Level::Error,
+            format!(
+                "maximum duration of {} seconds reached",
+                limit.unwrap_or_default().as_secs()
+            ),
+        ),
+    };
     engine
         .log(
-            Level::Warning,
+            level,
             "melodium".to_string(),
-            format!(
-                "interrupted by {}, ending within {} seconds",
-                signal_name(signal),
-                grace.as_secs()
-            ),
+            format!("{reason}, ending within {} seconds", grace.as_secs()),
         )
         .await;
     engine.end().await;
 
-    let grace_end = smol::Timer::after(grace).fuse();
-    pin_mut!(grace_end);
-    let second = interruptions.next().fuse();
-    pin_mut!(second);
-    select! {
-        _ = live => return Some(Interruption::Ended(signal)),
-        _ = grace_end => {
-            engine
-                .log(
-                    Level::Error,
-                    "melodium".to_string(),
-                    "still running at the end of the grace period, stopping".to_string(),
-                )
-                .await;
-        },
-        second = second => {
-            engine
-                .log(
-                    Level::Error,
-                    "melodium".to_string(),
-                    format!(
-                        "interrupted again by {}, stopping",
-                        second.map(signal_name).unwrap_or_default()
-                    ),
-                )
-                .await;
-        },
-    }
+    let ending = |stopped| match (signal, stopped) {
+        (Some(signal), false) => Ending::Interrupted(Interruption::Ended(signal)),
+        (Some(signal), true) => Ending::Interrupted(Interruption::Stopped(signal)),
+        (None, stopped) => Ending::Expired { stopped },
+    };
+    let reason = {
+        let grace_end = smol::Timer::after(grace).fuse();
+        let next = next_interruption(interruptions).fuse();
+        pin_mut!(grace_end, next);
+        select! {
+            _ = live => return Some(ending(false)),
+            _ = grace_end => "still running at the end of the grace period".to_string(),
+            next = next => match signal {
+                Some(_) => format!("interrupted again by {}", signal_name(next)),
+                None => format!("interrupted by {}", signal_name(next)),
+            },
+        }
+    };
+    engine
+        .log(
+            Level::Error,
+            "melodium".to_string(),
+            format!("{reason}, stopping"),
+        )
+        .await;
 
     // Tracks are dropped at their next await point; one computing without awaiting
     // is left behind after `STOP_TIMEOUT`.
@@ -189,7 +259,7 @@ async fn live_interruptible(
         smol::Timer::after(STOP_TIMEOUT).await;
     })
     .await;
-    Some(Interruption::Stopped(signal))
+    Some(ending(true))
 }
 
 /// Time given to stopped tracks and continuous tasks to be dropped.

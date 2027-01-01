@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- `distribute` emits `failed` and `error` when its track is stopped by the distant engine, interrupted or at the end of its maximum duration, and keeps them open until the track ends for that: the track looked like having finished (#213).
+
 ## [v0.11.2] (2026-12-18)
 
 - Connecting with the TLS settings of `melodium-distribution`, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with up-to-date engines, and a classical group with older ones (#181).

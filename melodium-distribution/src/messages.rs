@@ -22,6 +22,8 @@ pub enum Message {
     Debug(String),
     DebugEnded,
     Probe,
+    /// The engine ended before its tracks, for the reason given: those not finished were stopped.
+    Stopped(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

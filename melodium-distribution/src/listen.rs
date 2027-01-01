@@ -6,7 +6,7 @@ use crate::{messages, messages::*, VERSION};
 /// Time given to running tracks to finish once the process is interrupted.
 const INTERRUPTION_GRACE: Duration = Duration::from_secs(10);
 use async_channel::{bounded, Sender};
-use async_lock::{Barrier, Mutex as AsyncMutex, RwLock as AsyncRwLock};
+use async_lock::{Mutex as AsyncMutex, RwLock as AsyncRwLock};
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use futures::future::Either;
@@ -23,7 +23,7 @@ use melodium_common::{
 use melodium_engine::debug::{DebugLevel, Event};
 use melodium_engine::descriptor::{Model, Treatment};
 use melodium_engine::execution_group_id;
-use melodium_engine::interruption::live_until_interrupted;
+use melodium_engine::interruption::{live_within, signal_name, Ending};
 use melodium_loader::Loader;
 use melodium_share::{
     ProgramDump, SharingError, SharingResult, TransmissionValue as WireTransmissionValue,
@@ -977,41 +977,27 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
         launched(Ok(())).await;
     }
 
-    let barrier = Arc::new(Barrier::new(2));
-    let expired = Arc::new(AtomicBool::new(false));
-    let limit = {
-        let engine = Arc::clone(&engine);
-        let barrier = Arc::clone(&barrier);
-        let expired = Arc::clone(&expired);
-        async move {
-            if let Some(max_duration) = max_duration {
-                futures::future::select_all([
-                    async {
-                        barrier.wait().await;
-                    }
-                    .boxed(),
-                    async {
-                        smol::Timer::after(max_duration).await;
-                        expired.store(true, core::sync::atomic::Ordering::Relaxed);
-                    }
-                    .boxed(),
-                ])
-                .await;
-                engine.end().await;
-            } else {
-                barrier.wait().await;
-            }
-        }
-    };
     let live = {
         let engine = Arc::clone(&engine);
         let protocol = Arc::clone(&protocol);
         async move {
-            live_until_interrupted(&engine, INTERRUPTION_GRACE).await;
-            let _ = protocol.send_message(Message::Ended).await;
-            if !expired.load(core::sync::atomic::Ordering::Relaxed) {
-                barrier.wait().await;
+            let ending = live_within(&engine, INTERRUPTION_GRACE, max_duration).await;
+            // Otherwise, what was running looks like having finished without a result, and nothing
+            // tells why no more is accepted.
+            if let Some(ending) = ending {
+                let reason = match ending {
+                    Ending::Interrupted(interruption) => format!(
+                        "Stopped as the distant engine was interrupted by {}",
+                        signal_name(interruption.signal())
+                    ),
+                    Ending::Expired { .. } => format!(
+                        "Stopped as the distant engine reached its maximum duration of {} seconds",
+                        max_duration.unwrap_or_default().as_secs()
+                    ),
+                };
+                let _ = protocol.send_message(Message::Stopped(reason)).await;
             }
+            let _ = protocol.send_message(Message::Ended).await;
         }
     };
     let run = async {
@@ -1399,24 +1385,24 @@ async fn launch_listen_stream<S: Read + Write + Unpin + Send + 'static>(
     let probe = smol::spawn(probe);
 
     // `logs`/`debug` are spawned as independent tasks, not joined alongside
-    // `limit`/`live`/`run` below: they must be actively polled and forwarding to the
+    // `live`/`run` below: they must be actively polled and forwarding to the
     // peer for the whole duration of the run, not just after the real work is done -
     // otherwise log/debug events only get sent once the job already finished, instead
     // of arriving live while it's in progress.
     let logs = smol::spawn(logs);
     let debug = smol::spawn(debug);
 
-    // `limit`/`live`/`run` complete once real work is genuinely done: `max_duration`
-    // elapsing, the engine reporting itself ended, or the peer confirming `Ended` /
+    // `live`/`run` complete once real work is genuinely done: `max_duration`
+    // elapsing and its grace period, the engine reporting itself ended, or the peer confirming `Ended` /
     // the protocol erroring out (including via the probe retry loop above giving up).
     // None of them are time-bounded by anything shorter than the run's own
     // `max_duration`, so joining them here can legitimately take as long as the
     // distributed work does - a job that runs for hours must not have its connection
     // torn out from under it by an unrelated fixed timer.
-    futures::join!(limit, live, run);
+    futures::join!(live, run);
 
     // Only past this point do we bound how long we wait for `logs`/`debug` to finish
-    // flushing whatever's left: `engine.end()` has already run (via `limit`/`live`/`run`
+    // flushing whatever's left: `engine.end()` has already run (via `live`/`run`
     // above), which closes the listeners those two tasks are reading from, so they
     // should wrap up quickly on their own. If the peer never confirms and the
     // connection stays silently open, they could otherwise hang forever - so only this

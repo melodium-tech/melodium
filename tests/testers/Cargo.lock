@@ -64,6 +64,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "distribution_cut"
+version = "0.1.0"
+dependencies = [
+ "tester",
+]
+
+[[package]]
 name = "distribution_engine_never_started"
 version = "0.1.0"
 

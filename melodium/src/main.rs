@@ -203,7 +203,7 @@ struct Dist {
     /// Time (in seconds) to wait for a distant engine to connect.
     wait: Option<u64>,
     #[clap(long, default_value = None)]
-    /// Maximal duration (in seconds) for work to be made.
+    /// Maximal duration (in seconds) for work to be made, what still runs 10 seconds later being stopped.
     duration: Option<u64>,
     #[clap(long)]
     /// Write logs to path.
@@ -998,8 +998,9 @@ fn dist(args: Dist) {
         }
     }
 
-    // An interrupted node exits with the code of the signal, once its work is written out.
-    let interruption = melodium_engine::interruption::last_interruption();
+    // An interrupted node exits with the code of the signal, and one that reached its maximum
+    // duration with 124, once its work is written out.
+    let ending = melodium_engine::interruption::last_ending();
 
     smol::block_on(async move {
         use futures::StreamExt;
@@ -1031,12 +1032,12 @@ fn dist(args: Dist) {
                 "{}: monitoring tasks did not complete in time, forcing exit",
                 "warning".bold().yellow()
             );
-            exit(interruption.map(|i| i.exit_code()).unwrap_or(0));
+            exit(ending.map(|ending| ending.exit_code()).unwrap_or(0));
         }
     });
 
-    if let Some(interruption) = interruption {
-        exit(interruption.exit_code());
+    if let Some(ending) = ending {
+        exit(ending.exit_code());
     }
 
     if !distribution_launched {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `melodium dist` exits with the code 124 when it reaches `--duration` (#213).
+
 ## [v0.11.2] (2026-12-18)
 
 - Runs reporting to api.melodium.tech also report the usage of their machine on Linux, macOS and Windows: CPU, memory, disk (used space of the file system of the first volume, or else of the current directory) and network, sampled every 15 s and sent every minute, from the cgroup inside a Linux container and from the host elsewhere. `--api-report-disable-metrics` turns it off (#188).

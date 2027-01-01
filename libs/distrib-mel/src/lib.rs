@@ -74,6 +74,19 @@ struct Track {
     pub outputs_senders: HashMap<String, Sender<WireTransmissionValue>>,
     pub outputs_receivers: HashMap<String, Receiver<WireTransmissionValue>>,
     pub io_barrier: AsyncBarrier,
+    /// Closed once the track ended, after saying why if it was cut.
+    pub ending: Sender<String>,
+    pub ended: Receiver<String>,
+}
+
+#[cfg(feature = "real")]
+impl Track {
+    /// Ends the track if the distant one closed all its outputs, as it does when it finishes.
+    fn end_if_finished(&self) {
+        if self.outputs_senders.values().all(|send| send.is_closed()) {
+            self.ending.close();
+        }
+    }
 }
 
 #[cfg(feature = "real")]
@@ -159,6 +172,8 @@ pub struct DistributionEngine {
     stop_requested: AtomicBool,
     distant_run_id: AsyncRwLock<Option<Uuid>>,
     encrypted: AtomicBool,
+    /// Why tracks still running were cut, when they were.
+    cut: AsyncRwLock<Option<String>>,
 }
 
 impl DistributionEngine {
@@ -175,6 +190,7 @@ impl DistributionEngine {
             stop_requested: AtomicBool::new(false),
             distant_run_id: AsyncRwLock::new(None),
             encrypted: AtomicBool::new(false),
+            cut: AsyncRwLock::new(None),
         }
     }
 }
@@ -493,8 +509,11 @@ impl DistributionEngine {
                     io += 1;
                 }
 
+                let (ending, ended) = bounded(1);
                 let track = Track {
                     instancied: false.into(),
+                    ending,
+                    ended,
                     instanciation_barrier: AsyncArc::clone(&instanciation_barrier),
                     instanciation_barrier_validated: AsyncArc::clone(
                         &instanciation_barrier_validated,
@@ -524,6 +543,16 @@ impl DistributionEngine {
         } else {
             None
         }
+    }
+
+    /// Waits for the distant track to end, or the distribution with it.
+    ///
+    /// Gives why if the track was cut before its end, none if it finished or if the distribution
+    /// was stopped on purpose.
+    pub async fn cut(&self, distribution_id: &u64) -> Option<String> {
+        let track = self.tracks.read().await.get(distribution_id).cloned()?;
+        let ended = track.read().await.ended.clone();
+        ended.recv().await.ok()
     }
 
     pub async fn is_ok(&self, distribution_id: &u64) -> bool {
@@ -734,6 +763,7 @@ impl DistributionEngine {
                                         {
                                             output.close();
                                         }
+                                        track.read().await.end_if_finished();
                                     }
                                 }
                                 Message::Log(log) => {
@@ -749,6 +779,9 @@ impl DistributionEngine {
                                             let _ = world.inject_debug(*run_id, debug).await;
                                         }
                                     }
+                                }
+                                Message::Stopped(reason) => {
+                                    *self.cut.write().await = Some(reason);
                                 }
                                 Message::Ended => {
                                     self.close_all().await;
@@ -935,9 +968,16 @@ impl DistributionEngine {
             track.inputs_receivers.iter().for_each(|(_, recv)| {
                 recv.close();
             });
+            // A track having outputs still open has not finished.
+            if let Some(cut) = self.cut.read().await.as_ref() {
+                if track.outputs_senders.values().any(|send| !send.is_closed()) {
+                    let _ = track.ending.try_send(cut.clone());
+                }
+            }
             track.outputs_senders.iter().for_each(|(_, send)| {
                 send.close();
             });
+            track.ending.close();
             if !track
                 .instanciation_barrier_validated
                 .load(Ordering::Relaxed)
@@ -1047,6 +1087,12 @@ pub async fn stop() {
 /// track to be fully instantiated and then sends its `distribution_id` on
 /// the corresponding output. Failures during instantiation are reported via
 /// the `failed` and `error` outputs.
+///
+/// These two also tell when the track is cut before its end, after
+/// `distribution_id` was given: the remote engine stopped it, as it was
+/// interrupted or reached its maximum duration. They stay open until the track
+/// ends for that reason. The outputs of a track that is cut close without the
+/// values it did not send. Stopping the distributor on purpose is not a failure.
 #[mel_treatment(
     model distributor DistributionEngine
     input trigger Block<void>
@@ -1066,6 +1112,11 @@ pub async fn distribute() {
                 validation.store(true, Ordering::Relaxed);
                 if distributor.is_ok(&id).await {
                     let _ = distribution_id.send_one_as(id).await;
+                    let _ = distribution_id.close().await;
+                    if let Some(cut) = distributor.cut(&id).await {
+                        let _ = failed.send_one_as(()).await;
+                        let _ = error.send_one_as(cut).await;
+                    }
                 } else {
                     let _ = failed.send_one_as(()).await;
                     let _ = error.send_one_as("Instanciation failed".to_string()).await;
@@ -1073,7 +1124,10 @@ pub async fn distribute() {
             }
         } else {
             let _ = failed.send_one_as(()).await;
-            let _ = error.send_one_as("Distribution failed".to_string()).await;
+            let reason = distributor.cut.read().await.clone();
+            let _ = error
+                .send_one_as(reason.unwrap_or_else(|| "Distribution failed".to_string()))
+                .await;
         }
     }
     #[cfg(feature = "mock")]

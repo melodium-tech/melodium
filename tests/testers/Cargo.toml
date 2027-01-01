@@ -6,6 +6,7 @@ members = [
     "complex_call",
     "crypto_webhooks",
     "dist_keys",
+    "distribution_cut",
     "distribution_engine_never_started",
     "distribution_engine_stop_without_start",
     "distribution_refusals",
