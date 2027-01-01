@@ -484,7 +484,7 @@ pub async fn launch(
             smol::future::or(
                 async { while let Some(_) = monitoring.next().await {} },
                 async {
-                    smol::Timer::after(STOPPED_FLUSH_TIMEOUT).await;
+                    smol::Timer::after(melodium_engine::interruption::FLUSH_TIMEOUT).await;
                 },
             )
             .await;
@@ -523,10 +523,6 @@ fn parameters_secrets(
 
 /// Time given to running tracks to finish once the process is interrupted.
 pub const INTERRUPTION_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Time given to write logs and reports out once running tracks were stopped.
-#[cfg(not(target_os = "unknown"))]
-const STOPPED_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Task following a running engine, such as one writing its logs.
 #[cfg(not(target_os = "unknown"))]

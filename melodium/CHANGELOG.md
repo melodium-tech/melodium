@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `melodium dist` exits with the code 124 when it reaches `--duration` (#213).
+- SIGTERM, SIGINT and SIGHUP end `melodium run` and `melodium dist` until they exit: once the engine had ended they were ignored, and only SIGKILL ended a process that hung (#215).
 
 ## [v0.11.2] (2026-12-18)
 

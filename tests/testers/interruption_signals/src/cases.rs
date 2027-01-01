@@ -108,6 +108,97 @@ fn models_end_within_the_grace_period() {
     assert!(!stdout.contains("stopping"), "{}", stdout);
 }
 
+/// Keeps `child`, writing its logs to a named pipe nobody reads, from exiting: its engine has
+/// ended, and it is still flushing. A signal must end it.
+fn signal_ends_a_flush(command: &str, args: &[&str], mut peer: Option<Command>) {
+    let pipe = tester::temp_path("interruption_signals", &format!("{command}.fifo"));
+    let _ = std::fs::remove_file(&pipe);
+    assert!(Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
+
+    let mut child = tester::melodium()
+        .arg(command)
+        .arg("--logs")
+        .arg(&pipe)
+        .args(args)
+        .envs(DIST_ENVIRONMENT)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    if let Some(peer) = &mut peer {
+        let output = peer.envs(DIST_ENVIRONMENT).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(child.try_wait().unwrap().is_none(), "not flushing");
+
+    let start = Instant::now();
+    signal(&child, tester::SIGTERM);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if start.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&pipe);
+            panic!("still running 15 s after SIGTERM");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let _ = std::fs::remove_file(&pipe);
+    assert_eq!(status.code(), Some(143));
+    assert!(start.elapsed() < Duration::from_secs(8));
+}
+
+const DIST_PORT: &str = "28215";
+const DIST_ENVIRONMENT: [(&str, &str); 5] = [
+    ("MELODIUM_GROUP_ID", "21521521-5215-4215-8215-215215215215"),
+    (
+        "MELODIUM_DIST_RECV_KEY",
+        "15215215-2152-4152-8152-152152152152",
+    ),
+    (
+        "MELODIUM_DIST_SEND_KEY",
+        "52152152-1521-4521-8521-521521521521",
+    ),
+    (
+        "MELODIUM_SECRET_DIST_REMOTE_KEY",
+        "15215215-2152-4152-8152-152152152152",
+    ),
+    (
+        "MELODIUM_SECRET_DIST_SELF_KEY",
+        "52152152-1521-4521-8521-521521521521",
+    ),
+];
+
+fn run_still_flushing_is_ended() {
+    signal_ends_a_flush(
+        "run",
+        &["interruption_signals_sleeper.mel", "--duration", "0"],
+        None,
+    );
+}
+
+fn dist_still_flushing_is_ended() {
+    let mut peer = tester::melodium();
+    peer.args([
+        "run",
+        "process_distributed.mel",
+        "--distrib_port",
+        DIST_PORT,
+    ]);
+    signal_ends_a_flush(
+        "dist",
+        &["--localhost", "--port", DIST_PORT, "--wait", "10"],
+        Some(peer),
+    );
+}
+
 pub fn run_cases() -> ! {
     let mut cases: Vec<(&str, fn())> = Vec::new();
     cases.push((
@@ -122,5 +213,7 @@ pub fn run_cases() -> ! {
         "models_end_within_the_grace_period",
         models_end_within_the_grace_period,
     ));
+    cases.push(("run_still_flushing_is_ended", run_still_flushing_is_ended));
+    cases.push(("dist_still_flushing_is_ended", dist_still_flushing_is_ended));
     tester::cases(&cases)
 }

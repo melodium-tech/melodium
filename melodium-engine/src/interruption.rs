@@ -2,6 +2,8 @@
 //!
 //! On Unix, SIGINT, SIGTERM and SIGHUP ask the engine to end. Running tracks get a grace
 //! period to finish, and a second signal or the end of the grace period stops them.
+//! Once the engine has ended, the process writes its logs and reports out: a signal then
+//! gives it `FLUSH_TIMEOUT` to do so before it exits.
 //!
 //! On Windows, as a best effort, the console control events do the same: Ctrl+C and
 //! Ctrl+Break, as well as the closing of the console, logoff and shutdown. Windows ends
@@ -10,6 +12,8 @@
 
 use crate::engine::Engine;
 use core::time::Duration;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 static LAST_ENDING: Mutex<Option<Ending>> = Mutex::new(None);
@@ -26,6 +30,9 @@ pub fn last_interruption() -> Option<Interruption> {
 pub fn last_ending() -> Option<Ending> {
     *LAST_ENDING.lock().unwrap()
 }
+
+/// Time given to write logs and reports out once the process is interrupted.
+pub const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What made an engine end before it did by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +126,10 @@ pub fn signal_name(signal: i32) -> String {
 /// finish. A second interruption, or the end of `grace`, stops them right away: their
 /// futures are dropped, which kills the child processes they own (see process-mel).
 ///
+/// Once the engine has ended, signals still end the process until it exits by itself: it does so
+/// `FLUSH_TIMEOUT` after one is received, whatever keeps it running, with the exit code of an
+/// interrupted process.
+///
 /// Gives how the engine stopped if the process was interrupted. Signals are handled on
 /// Unix, and console control events on Windows; elsewhere the engine just lives until it
 /// ends.
@@ -146,7 +157,10 @@ pub async fn live_within(
         let mut interruptions = Interruptions::listen();
         let ending = live_interruptible(engine, grace, limit, &mut interruptions).await;
         if let Some(interruptions) = interruptions {
-            interruptions.close();
+            interruptions.close(match ending {
+                Some(Ending::Interrupted(interruption)) => Some(interruption.signal()),
+                _ => None,
+            });
         }
         if ending.is_some() {
             *LAST_ENDING.lock().unwrap() = ending;
@@ -269,7 +283,13 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 #[cfg(unix)]
 struct Interruptions {
     signals: async_signal::Signals,
+    /// Which listening of this process it is, the last one being the one that counts.
+    rank: usize,
 }
+
+/// Number of times signals were listened to.
+#[cfg(unix)]
+static LISTENINGS: AtomicUsize = AtomicUsize::new(0);
 
 #[cfg(unix)]
 impl Interruptions {
@@ -277,7 +297,8 @@ impl Interruptions {
         use async_signal::{Signal, Signals};
 
         let signals = Signals::new([Signal::Int, Signal::Term, Signal::Hup]).ok()?;
-        Some(Self { signals })
+        let rank = LISTENINGS.fetch_add(1, Ordering::SeqCst) + 1;
+        Some(Self { signals, rank })
     }
 
     async fn next(&mut self) -> Option<i32> {
@@ -294,8 +315,35 @@ impl Interruptions {
         grace
     }
 
-    /// Stops listening, as dropping the signals unregisters them.
-    fn close(self) {}
+    /// Makes signals exit the process from now on, or exits it if it already got `signal`, in
+    /// both cases after `FLUSH_TIMEOUT`, unless it exits by itself before.
+    ///
+    /// Dropping the signals would make the process ignore them: unregistering a signal does not
+    /// bring its default action back. That action would also leave no time to write logs out.
+    ///
+    /// This runs in a thread of its own, as what keeps the process from exiting may hold the
+    /// ones running tasks.
+    fn close(mut self, signal: Option<i32>) {
+        let exit = async move {
+            let signal = match signal {
+                Some(signal) => signal,
+                None => match self.next().await {
+                    Some(signal) => signal,
+                    None => return,
+                },
+            };
+            // A bit longer, as the process may be about to exit after the same time.
+            smol::Timer::after(FLUSH_TIMEOUT + Duration::from_millis(500)).await;
+            // Another engine living since then handles its interruptions by itself.
+            if LISTENINGS.load(Ordering::SeqCst) == self.rank {
+                melodium_common::executive::wipe_all();
+                std::process::exit(Interruption::Stopped(signal).exit_code());
+            }
+        };
+        let _ = std::thread::Builder::new()
+            .name("interruption".to_string())
+            .spawn(move || smol::block_on(exit));
+    }
 }
 
 #[cfg(windows)]
@@ -321,7 +369,9 @@ impl Interruptions {
         }
     }
 
-    fn close(self) {
+    /// Stops listening: without handler left, Windows brings its default one back, which exits
+    /// the process with `STATUS_CONTROL_C_EXIT`.
+    fn close(self, _signal: Option<i32>) {
         console::close();
     }
 }

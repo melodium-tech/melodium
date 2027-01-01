@@ -4,6 +4,7 @@
 ## Unreleased
 
 - Adding `interruption::live_within`, living an engine for a given duration at most: it then ends as when interrupted, running tracks getting a grace period before being stopped. `interruption::last_ending` tells which of both happened (#213).
+- Signals received once the engine has ended, while logs and reports are written out, exit the process 5 seconds later, as they do 5 seconds after the end of an engine they interrupted: they were ignored from then on. `interruption::FLUSH_TIMEOUT` is that time (#215).
 
 ## [v0.11.1] (2026-11-06)
 
