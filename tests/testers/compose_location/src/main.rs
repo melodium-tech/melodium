@@ -39,6 +39,7 @@ mod unix {
         tester::cases(&[
             ("chatty_worker", chatty_worker),
             ("chatty_worker_in_debug_mode", chatty_worker_in_debug_mode),
+            ("late_output_is_read", late_output_is_read),
             (
                 "end_of_the_worker_is_reported",
                 end_of_the_worker_is_reported,
@@ -214,6 +215,16 @@ mod unix {
 
     fn chatty_worker_in_debug_mode() {
         chatty("chatty_debug", true);
+    }
+
+    /// The output of a command is read until its end, even once its process has ended: what it
+    /// prints last may still be on its way.
+    fn late_output_is_read() {
+        let machine = Machine::new("late");
+        let run = machine.run(&mut machine.command("late"), Duration::from_secs(60));
+        assert!(run.status.success(), "{}", run.status);
+        assert!(run.output.contains("debug: late: EARLY-LINE"));
+        assert!(run.output.contains("debug: late: LATE-LINE"));
     }
 
     /// With a token, the end of the worker is told to the API once it has ended, not before.

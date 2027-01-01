@@ -27,6 +27,15 @@ treatment chatty()
     startup.trigger -> chatty.trigger
 }
 
+// A command whose output is still on its way once its process has ended.
+treatment late()
+  model dispatcher: CicdDispatchEngine(location="compose")
+{
+    startup()
+    late: simpleStep[dispatcher=dispatcher](name="late", image="ubuntu:noble", commands=|raw_commands(["sh -c \"echo EARLY-LINE; (sleep 1; echo LATE-LINE) &\""]))
+    startup.trigger -> late.trigger
+}
+
 // A step lasting longer than the time given to Compose to tear down.
 treatment long()
   model dispatcher: CicdDispatchEngine(location="compose")
