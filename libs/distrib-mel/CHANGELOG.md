@@ -4,6 +4,7 @@
 ## Unreleased
 
 - `distribute` emits `failed` and `error` when its track is stopped by the distant engine, interrupted or at the end of its maximum duration, and keeps them open until the track ends for that: the track looked like having finished (#213).
+- A lost connection with a distant engine is logged as an error, with its cause and the `label` given to the distant engine. `distribute` emits `failed` and `error` for the tracks that were running, and gives this reason instead of `Distribution failed` for those asked for afterwards (#217).
 
 ## [v0.11.2] (2026-12-18)
 

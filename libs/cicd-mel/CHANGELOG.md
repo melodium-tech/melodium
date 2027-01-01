@@ -4,6 +4,7 @@
 ## Unreleased
 
 - Steps stopped with their worker, interrupted or at the end of its `max_duration`, emit `failed` and log the reason: they only emitted `finished` (#213).
+- A step whose worker is lost (killed, out of memory, network cut) emits `failed` and logs the reason. It ended without a word, the next step being the one reported as failed (#217).
 
 ## [v0.11.2] (2026-12-18)
 

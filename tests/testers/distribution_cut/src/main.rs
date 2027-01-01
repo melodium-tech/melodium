@@ -16,7 +16,13 @@ fn main() {
     if cfg!(not(unix)) {
         tester::skip("steps use POSIX shell commands");
     }
-    tester::cases(&[("maximum_duration", maximum_duration)])
+    tester::cases(&[
+        ("maximum_duration", maximum_duration),
+        #[cfg(unix)]
+        ("killed", killed),
+        #[cfg(target_os = "linux")]
+        ("silent", silent),
+    ])
 }
 
 fn free_port() -> u16 {
@@ -111,4 +117,60 @@ fn maximum_duration() {
             "the process of the step is still there"
         );
     }
+}
+
+/// Runs `first` while the distant engine gets `signal`, and checks that the connection is told as
+/// lost and `first` as failed.
+#[cfg(unix)]
+fn lost(signal: i32, cause: &str) {
+    let port = free_port();
+    let mut node = dist(port, "60");
+    let started = tester::temp_path("distribution_cut", "started");
+    let _ = std::fs::remove_file(&started);
+    let engine = engine(
+        port,
+        &format!("sh -c 'touch {}; exec sleep 30'", started.display()),
+    )
+    // To notice a silent connection sooner.
+    .env("MELODIUM_DIST_PROTOCOL_TIMEOUT_SECS", "12")
+    .spawn()
+    .unwrap();
+    let start = Instant::now();
+    while !started.exists() && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_file(&started);
+    // What was sent before is received.
+    std::thread::sleep(Duration::from_secs(1));
+    tester::signal(node.id(), signal).unwrap();
+    let limit = Duration::from_secs(40);
+    let result = std::panic::catch_unwind(|| wait("engine", engine, limit));
+    let _ = node.kill();
+    let _ = node.wait();
+    let (status, output) = result.unwrap();
+
+    let message = format!("Connection with `worker` lost: {cause}");
+    let lines = |start: &str| output.lines().filter(|line| line.contains(start)).count();
+    assert_eq!(lines(&format!("error: worker: {message}")), 1);
+    assert_eq!(lines(&format!("error: first: {message}")), 1);
+    // Asked for afterwards, it cannot run, for the same reason.
+    assert_eq!(lines(&format!("error: second: {message}")), 1);
+    assert!(!output.contains("Distribution failed"));
+    assert!(output.contains("test: quick succeeded"));
+    assert!(!output.contains("test: quick failed"));
+    assert!(output.contains("test: first failed"));
+    assert!(!output.contains("test: first succeeded"));
+    assert!(status.success(), "{status}");
+}
+
+#[cfg(unix)]
+fn killed() {
+    lost(9, "closed without notice");
+}
+
+/// The connection stays open, and nothing comes anymore.
+#[cfg(target_os = "linux")]
+fn silent() {
+    const SIGSTOP: i32 = 19;
+    lost(SIGSTOP, "nothing received from it anymore");
 }

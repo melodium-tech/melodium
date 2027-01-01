@@ -53,6 +53,27 @@ const PROBE_RETRY_ATTEMPTS: u32 = 3;
 #[cfg(feature = "real")]
 const PROBE_RETRY_DELAY: Duration = Duration::from_secs(2);
 
+/// Tells why a connection was lost, for the errors met when a distant engine disappears: those of
+/// the system and of TLS do not say it clearly.
+#[cfg(feature = "real")]
+fn lost_cause(error: &melodium_distribution::Error) -> String {
+    use std::io::ErrorKind::*;
+    let melodium_distribution::Error::Io(io) = error else {
+        return error.to_string();
+    };
+    match io.kind() {
+        UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe => {
+            "closed without notice".to_string()
+        }
+        TimedOut => "nothing received from it anymore".to_string(),
+        _ => error.to_string(),
+    }
+}
+
+/// Time given to the messages received before the connection was lost to be handled.
+#[cfg(feature = "real")]
+const LAST_MESSAGES_TIME: Duration = Duration::from_secs(1);
+
 /// Capacity of the per-port input/output data channels backing a distributed track.
 ///
 /// In practice each of these channels holds at most one pending batch: the sending side always
@@ -174,6 +195,8 @@ pub struct DistributionEngine {
     encrypted: AtomicBool,
     /// Why tracks still running were cut, when they were.
     cut: AsyncRwLock<Option<String>>,
+    /// Name given to the distant engine in messages, from its `label` launch parameter.
+    label: AsyncRwLock<Option<String>>,
 }
 
 impl DistributionEngine {
@@ -191,6 +214,7 @@ impl DistributionEngine {
             distant_run_id: AsyncRwLock::new(None),
             encrypted: AtomicBool::new(false),
             cut: AsyncRwLock::new(None),
+            label: AsyncRwLock::new(None),
         }
     }
 }
@@ -268,6 +292,10 @@ impl DistributionEngine {
         secrets_access: &SecretsAccess,
     ) -> Result<(), String> {
         let model = self.model.upgrade().unwrap();
+
+        if let Some(Value::String(label)) = params.get("label") {
+            *self.label.write().await = Some(label.clone());
+        }
 
         // Secrets follow their transmission policy, values only cross over TLS.
         let encrypted = !access.disable_tls;
@@ -640,6 +668,30 @@ impl DistributionEngine {
         }
     }
 
+    /// Records that the connection was lost because of `cause`, and logs it, unless it was
+    /// expected to end.
+    async fn lost(&self, world: Option<&Arc<dyn common::executive::World>>, cause: String) {
+        if self.stop_requested.load(Ordering::SeqCst) {
+            return;
+        }
+        let label = self.label.read().await.clone();
+        let message = match &label {
+            Some(label) => format!("Connection with `{label}` lost: {cause}"),
+            None => format!("Connection with the distant engine lost: {cause}"),
+        };
+        if let Some(world) = world {
+            world
+                .log(
+                    Level::Error,
+                    label.unwrap_or_else(|| "distribution".to_string()),
+                    message.clone(),
+                    None,
+                )
+                .await;
+        }
+        self.cut.write().await.get_or_insert(message);
+    }
+
     async fn continuous(&self) {
         let world = self.model.upgrade().map(|model| model.world());
 
@@ -671,6 +723,7 @@ impl DistributionEngine {
         // can itself await. Dispatching each message as its own concurrently-polled future,
         // capped at `max_concurrent_messages()`, means one slow port only ever blocks up to
         // that many in-flight messages rather than the whole connection.
+        let probe_world = world.clone();
         let exec = async {
             if let Some(protocol) = self.protocol.read().await.as_ref().cloned() {
                 // Plain `bool` locals can't be mutated from independent concurrently-polled
@@ -843,7 +896,19 @@ impl DistributionEngine {
                         select! {
                             message = unfold_protocol.select_next_some() => {
                                 match message {
-                                    Err(_err) => {
+                                    Err(err) => {
+                                        if !ended.load(Ordering::SeqCst) {
+                                            // What was received tells which tracks finished.
+                                            let received = async {
+                                                while messages_futures.next().await.is_some() {}
+                                            };
+                                            smol::future::or(received, async {
+                                                smol::Timer::after(LAST_MESSAGES_TIME).await;
+                                            })
+                                            .await;
+                                            self.lost(world.as_ref().as_ref(), lost_cause(&err))
+                                                .await;
+                                        }
                                         // Closing the ports ends the handlers still waiting
                                         // on them; the others give what they carry, such as
                                         // the last logs and debug events, before leaving.
@@ -941,6 +1006,13 @@ impl DistributionEngine {
                         }
                     }
                     if !succeeded {
+                        self.lost(
+                            probe_world.as_ref(),
+                            format!(
+                                "it could not be reached {PROBE_RETRY_ATTEMPTS} times in a row"
+                            ),
+                        )
+                        .await;
                         break;
                     }
                 }
@@ -991,6 +1063,8 @@ impl DistributionEngine {
     }
 
     fn shutdown(&self) {
+        // The connection ends on purpose from now on.
+        self.stop_requested.store(true, Ordering::SeqCst);
         smol::block_on(async move {
             self.close_all().await;
             if let Some(protocol) = (*self.protocol.read().await).as_ref().cloned() {
@@ -1009,6 +1083,9 @@ impl DistributionEngine {
 }
 
 /// Treatment `start` for the `DistributionEngine` model.
+///
+/// A `label` in `params` also names the remote engine in messages, such as the
+/// one telling that the connection was lost.
 ///
 /// This treatment is responsible for initiating the distribution
 /// connection using the supplied `access` block, which must contain a single
@@ -1090,7 +1167,8 @@ pub async fn stop() {
 ///
 /// These two also tell when the track is cut before its end, after
 /// `distribution_id` was given: the remote engine stopped it, as it was
-/// interrupted or reached its maximum duration. They stay open until the track
+/// interrupted or reached its maximum duration, or the connection with it was
+/// lost. They stay open until the track
 /// ends for that reason. The outputs of a track that is cut close without the
 /// values it did not send. Stopping the distributor on purpose is not a failure.
 #[mel_treatment(
