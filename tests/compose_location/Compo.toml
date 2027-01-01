@@ -10,3 +10,5 @@ work = "0.11.2"
 [entrypoints]
 chatty = "compose_location/main::chatty"
 long = "compose_location/main::long"
+service = "compose_location/main::service"
+service_at_once = "compose_location/main::service_at_once"

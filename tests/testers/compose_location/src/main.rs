@@ -47,6 +47,15 @@ mod unix {
                 "failure_of_the_worker_is_reported",
                 failure_of_the_worker_is_reported,
             ),
+            ("ended_service_is_named", ended_service_is_named),
+            (
+                "secrets_printed_by_a_service_are_masked",
+                secrets_printed_by_a_service_are_masked,
+            ),
+            (
+                "secrets_printed_by_a_service_ending_at_once_are_masked",
+                secrets_printed_by_a_service_ending_at_once_are_masked,
+            ),
         ])
     }
 
@@ -55,6 +64,8 @@ mod unix {
         status: ExitStatus,
         /// Standard output, where logs are.
         output: String,
+        /// Standard error output, where the debug mode prints.
+        errors: String,
         duration: Duration,
     }
 
@@ -124,6 +135,7 @@ mod unix {
             let run = Run {
                 status,
                 output: std::fs::read_to_string(&output).unwrap(),
+                errors: std::fs::read_to_string(&errors).unwrap(),
                 duration: start.elapsed(),
             };
             println!("{}", last_lines(&run.output));
@@ -268,5 +280,100 @@ mod unix {
             body.contains(r#""result":{"failure":["Compose exit code 137"]}"#),
             "{body}"
         );
+    }
+
+    const PASSWORD: &str = "compose-password-sentinel";
+    const KEY: &str = "compose-key-first-line\ncompose-key-second-line";
+
+    /// Command of `entrypoint`, whose service container receives secrets and prints them.
+    fn with_secrets(machine: &Machine, entrypoint: &str) -> Command {
+        let mut command = machine.command(entrypoint);
+        command
+            .env("MELODIUM_SECRET_COMPOSE_PASSWORD", PASSWORD)
+            .env("MELODIUM_SECRET_COMPOSE_KEY", KEY);
+        command
+    }
+
+    /// The service container that stopped the worker is named as in the program, with its exit
+    /// code then what it printed.
+    fn ended_service_is_named() {
+        let machine = Machine::new("service");
+        let run = machine.run(
+            &mut with_secrets(&machine, "service"),
+            Duration::from_secs(60),
+        );
+        let named = run
+            .output
+            .find("error: worker: service container `database` exited with code 3")
+            .expect("container not named");
+        let printed = run
+            .output
+            .find("error: worker: SERVICE-BROKE")
+            .expect("output of the container not displayed");
+        assert!(named < printed);
+        // Those Compose stopped are not blamed.
+        assert!(!run.output.contains("container `ci`"));
+        assert!(!run.output.contains("Compose exited with code"));
+    }
+
+    /// Asserts that no value of a secret is in what `run` displayed, nor in what the API got,
+    /// apart from the request of the worker, which gives them on purpose.
+    fn assert_masked(run: &Run, api: &Api) {
+        let told: String = api
+            .requests()
+            .into_iter()
+            .filter(|(path, _, _)| !path.ends_with("/start"))
+            .map(|(_, body, _)| body)
+            .collect();
+        for (place, text) in [
+            ("output", &run.output),
+            ("errors", &run.errors),
+            ("API", &told),
+        ] {
+            for value in [PASSWORD].into_iter().chain(KEY.lines()) {
+                assert!(!text.contains(value), "'{value}' found in {place}: {text}");
+            }
+        }
+        // The lines are there, without the values.
+        assert!(
+            run.output.contains("password is <secret \"password\">"),
+            "{}",
+            run.output
+        );
+    }
+
+    fn secrets_printed_by_a_service_are_masked() {
+        let machine = Machine::new("secrets");
+        let api = Api::start();
+        let run = machine.run(
+            api.give_to(with_secrets(&machine, "service").env("MELODIUM_COMPOSE_DEBUG", "true")),
+            Duration::from_secs(60),
+        );
+        assert!(run.output.contains("SERVICE-BROKE"));
+        assert!(run.errors.contains("SERVICE-BROKE"), "{}", run.errors);
+        let requests = api.requests();
+        let (path, body, _) = requests.last().unwrap();
+        assert_eq!(path, "/execution/run/ended");
+        assert!(
+            body.contains("service container `database` exited with code 3"),
+            "{body}"
+        );
+        assert_masked(&run, &api);
+    }
+
+    fn secrets_printed_by_a_service_ending_at_once_are_masked() {
+        let machine = Machine::new("secrets_at_once");
+        let api = Api::start();
+        let run = machine.run(
+            api.give_to(
+                with_secrets(&machine, "service_at_once").env("MELODIUM_COMPOSE_DEBUG", "true"),
+            ),
+            Duration::from_secs(60),
+        );
+        assert!(run.output.contains("SERVICE-BROKE"));
+        let (path, body, _) = api.requests().pop().unwrap();
+        assert_eq!(path, "/execution/run/launched");
+        assert!(body.contains("SERVICE-BROKE"), "{body}");
+        assert_masked(&run, &api);
     }
 }

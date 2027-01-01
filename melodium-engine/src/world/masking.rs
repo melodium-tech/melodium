@@ -247,6 +247,10 @@ impl RevealedValues for Masking {
             .as_ref()
             .map_or(0, |searcher| searcher.longest)
     }
+
+    fn mask(&self, text: &str) -> String {
+        Masking::mask(self, text).into_owned()
+    }
 }
 
 #[cfg(test)]

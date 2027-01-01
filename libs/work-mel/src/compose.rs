@@ -75,12 +75,25 @@ const KEPT_LINES: usize = 200;
 #[cfg(feature = "real")]
 const KEPT_LINE_BYTES: usize = 4096;
 
+/// Lines displayed of a container that ended by itself.
+#[cfg(feature = "real")]
+const ENDED_CONTAINER_LINES: &str = "20";
+
+/// Time between the end of a container and the stop of the others: Compose reacts in that time at
+/// most, so those ending within it did so by themselves.
+#[cfg(feature = "real")]
+const ABORT_DELAY: chrono::TimeDelta = chrono::TimeDelta::seconds(1);
+
+/// Masks the values of secrets in a text: containers receive some, and may print them.
+#[cfg(feature = "real")]
+pub type Masker = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// An output of Compose, read until its end whatever happens to the rest, as Compose and the
 /// worker writing through it freeze once nobody reads it. Only the last lines are kept.
 #[cfg(feature = "real")]
-#[derive(Debug)]
 struct Output {
     lines: Arc<Mutex<VecDeque<String>>>,
+    masker: Masker,
     /// Closed at the end of the output.
     ended: async_channel::Receiver<()>,
 }
@@ -92,16 +105,18 @@ impl Output {
         name: &'static str,
         output: Option<impl AsyncRead + Send + Unpin + 'static>,
         print: bool,
+        masker: Masker,
     ) -> Self {
         let lines = Arc::new(Mutex::new(VecDeque::with_capacity(KEPT_LINES)));
         let (ending, ended) = async_channel::bounded(1);
         if let Some(output) = output {
             let lines = Arc::clone(&lines);
+            let masker = Arc::clone(&masker);
             smol::spawn(async move {
                 let _ending = ending;
                 read_lines(output, |line| {
                     if print {
-                        eprintln!("{name}: {line}");
+                        eprintln!("{name}: {}", masker(&line));
                     }
                     let mut lines = lines.lock().unwrap();
                     if lines.len() == KEPT_LINES {
@@ -113,13 +128,18 @@ impl Output {
             })
             .detach();
         }
-        Self { lines, ended }
+        Self {
+            lines,
+            masker,
+            ended,
+        }
     }
 
     /// Gives the last lines of the output, once it has ended or after `OUTPUT_TIMEOUT`.
     async fn last_lines(&self) -> Vec<String> {
         within(OUTPUT_TIMEOUT, self.ended.recv()).await;
-        self.lines.lock().unwrap().iter().cloned().collect()
+        let lines = self.lines.lock().unwrap();
+        lines.iter().map(|line| (self.masker)(line)).collect()
     }
 }
 
@@ -152,14 +172,44 @@ async fn read_lines(mut output: impl AsyncRead + Unpin, mut each: impl FnMut(Str
     give(&mut line);
 }
 
-/// A worker started by Compose.
+/// A container beside the one of the worker.
+#[cfg(feature = "real")]
+struct Companion {
+    /// What it is, with the name the program gives it.
+    description: String,
+    /// Name of its container.
+    container: String,
+}
+
+/// A container that ended by itself, stopping the worker.
 #[cfg(feature = "real")]
 #[derive(Debug)]
+pub struct EndedContainer {
+    /// Which one, and its exit code.
+    pub summary: String,
+    /// Its last lines, without the values of secrets.
+    pub last_lines: Vec<String>,
+}
+
+/// State of a container, as executors give it.
+#[cfg(feature = "real")]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ContainerState {
+    running: bool,
+    exit_code: i64,
+    finished_at: String,
+}
+
+/// A worker started by Compose.
+#[cfg(feature = "real")]
 pub struct Worker {
     executor: Executor,
     /// Name of the container of the worker.
     container: String,
+    companions: Vec<Companion>,
     child: Child,
+    masker: Masker,
 }
 
 #[cfg(feature = "real")]
@@ -176,6 +226,106 @@ impl Worker {
         };
         smol::future::or(async { Some(self.child.status().await) }, teardown).await
     }
+
+    /// Gives the containers whose end stopped the worker, once Compose has ended.
+    ///
+    /// Compose stops everything when one container ends. Those it stops also have an exit code,
+    /// often 143 or 137 but not always, so what tells them apart is that they end later.
+    pub async fn ended_by_themselves(&self) -> Vec<EndedContainer> {
+        let worker = self.finished(&self.container).await;
+        let finished =
+            futures::future::join_all(self.companions.iter().map(|companion| async move {
+                let (at, code) = self.finished(&companion.container).await?;
+                Some((companion, at, code))
+            }))
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+
+        let mut ended = Vec::new();
+        for (companion, code) in stopping(worker.map(|(at, _)| at), finished) {
+            ended.push(EndedContainer {
+                summary: format!("{} exited with code {code}", companion.description),
+                last_lines: self.last_lines(&companion.container).await,
+            });
+        }
+        ended
+    }
+
+    /// Gives when `container` ended and its exit code, none if it has not or cannot be asked.
+    async fn finished(
+        &self,
+        container: &str,
+    ) -> Option<(chrono::DateTime<chrono::FixedOffset>, i64)> {
+        let output = within(
+            detection_timeout(),
+            Command::new(self.executor.to_string())
+                .args(["inspect", "--format", "{{json .State}}", container])
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await?
+        .ok()?;
+        let state: ContainerState = serde_json::from_slice(&output.stdout).ok()?;
+        let at = chrono::DateTime::parse_from_rfc3339(&state.finished_at).ok()?;
+        (!state.running).then_some((at, state.exit_code))
+    }
+
+    /// Gives the last lines `container` printed, on both outputs in their order.
+    async fn last_lines(&self, container: &str) -> Vec<String> {
+        let Ok((reader, writer)) = std::io::pipe() else {
+            return Vec::new();
+        };
+        let Ok(errors) = writer.try_clone() else {
+            return Vec::new();
+        };
+        // The command holds the writing ends: the output only ends once it is dropped.
+        let child = Command::new(self.executor.to_string())
+            .args(["logs", "--tail", ENDED_CONTAINER_LINES, container])
+            .stdin(Stdio::null())
+            .stdout(writer)
+            .stderr(errors)
+            .kill_on_drop(true)
+            .spawn();
+        let Ok(_child) = child else {
+            return Vec::new();
+        };
+        let mut lines = Vec::new();
+        within(
+            detection_timeout(),
+            read_lines(smol::Unblock::new(reader), |line| {
+                lines.push((self.masker)(&line))
+            }),
+        )
+        .await;
+        lines
+    }
+}
+
+/// Among containers and when they `finished` with which code, gives those that stopped the
+/// worker: the first to end if it was before the worker, and those failing at the same time.
+#[cfg(any(feature = "real", test))]
+fn stopping<C, T>(worker: Option<T>, mut finished: Vec<(C, T, i64)>) -> Vec<(C, i64)>
+where
+    T: Copy + Ord + std::ops::Add<chrono::TimeDelta, Output = T>,
+{
+    finished.sort_by_key(|(_, at, _)| *at);
+    let Some(first) = finished.first().map(|(_, at, _)| *at) else {
+        return Vec::new();
+    };
+    if worker.is_some_and(|worker| worker <= first) {
+        return Vec::new();
+    }
+    finished
+        .into_iter()
+        .enumerate()
+        .filter(|(index, (_, at, code))| {
+            *index == 0 || (*at < first + ABORT_DELAY && ![0, 137, 143].contains(code))
+        })
+        .map(|(_, (container, _, code))| (container, code))
+        .collect()
 }
 
 /// Waits for `container` to end.
@@ -434,7 +584,10 @@ fn executor_service(
 }
 
 #[cfg(feature = "real")]
-pub async fn compose(mut request: Request) -> Result<(Access, Worker), Vec<String>> {
+pub async fn compose(
+    mut request: Request,
+    masker: Masker,
+) -> Result<(Access, Worker), Vec<String>> {
     use crate::reporting::REPORTS_ENABLED;
 
     check_needs(&request, Arch::host())?;
@@ -771,6 +924,24 @@ pub async fn compose(mut request: Request) -> Result<(Access, Worker), Vec<Strin
         );
     }
 
+    let companions = request
+        .containers
+        .iter()
+        .map(|container| Companion {
+            description: format!("container `{}`", container.name),
+            container: format!("{short_id}-container-custom-{}", container.name),
+        })
+        .chain(
+            request
+                .service_containers
+                .iter()
+                .map(|container| Companion {
+                    description: format!("service container `{}`", container.name),
+                    container: format!("{short_id}-container-service-{}", container.name),
+                }),
+        )
+        .collect();
+
     let melodium_service_name = format!("{short_id}-melodium");
     let melodium = Service {
         container_name: Some(Identifier::new(melodium_service_name.as_str()).unwrap()),
@@ -899,8 +1070,10 @@ pub async fn compose(mut request: Request) -> Result<(Access, Worker), Vec<Strin
         .spawn()
     {
         Ok(mut child) => {
-            let stdout = Output::follow("Stdout", child.stdout.take(), enable_debug);
-            let stderr = Output::follow("Stderr", child.stderr.take(), enable_debug);
+            let stdout =
+                Output::follow("Stdout", child.stdout.take(), enable_debug, masker.clone());
+            let stderr =
+                Output::follow("Stderr", child.stderr.take(), enable_debug, masker.clone());
 
             if let Some(stdin) = child.stdin.take() {
                 {
@@ -1030,7 +1203,9 @@ pub async fn compose(mut request: Request) -> Result<(Access, Worker), Vec<Strin
                         Worker {
                             executor,
                             container: melodium_service_name,
+                            companions,
                             child,
+                            masker,
                         },
                     ))
                 } else {
@@ -1049,6 +1224,52 @@ pub async fn compose(mut request: Request) -> Result<(Access, Worker), Vec<Strin
             }
         }
         Err(err) => Err(vec![err.to_string()]),
+    }
+}
+
+#[cfg(test)]
+mod stopping_tests {
+    use super::*;
+
+    fn at(milliseconds: i64) -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp_millis(milliseconds).unwrap()
+    }
+
+    #[test]
+    fn names_the_container_that_ended_first() {
+        // The executor is stopped by Compose, quicker than the worker.
+        let finished = vec![("ci", at(1_300), 143), ("database", at(0), 3)];
+        assert_eq!(stopping(Some(at(1_400)), finished), [("database", 3)]);
+    }
+
+    #[test]
+    fn names_a_container_killed_or_ending_without_failure() {
+        for code in [0, 137, 143] {
+            let finished = vec![("ci", at(1_300), 143), ("database", at(0), code)];
+            assert_eq!(stopping(Some(at(1_400)), finished), [("database", code)]);
+        }
+    }
+
+    #[test]
+    fn names_containers_failing_together_but_not_those_stopped() {
+        let finished = vec![
+            ("cache", at(200), 1),
+            ("ci", at(300), 143),
+            ("database", at(0), 3),
+            // Fails because it is stopped.
+            ("queue", at(1_200), 2),
+        ];
+        assert_eq!(
+            stopping(Some(at(1_400)), finished),
+            [("database", 3), ("cache", 1)]
+        );
+    }
+
+    #[test]
+    fn names_nothing_when_the_worker_ended_first() {
+        let finished = vec![("ci", at(1_300), 143), ("database", at(1_200), 1)];
+        assert_eq!(stopping(Some(at(0)), finished), []);
+        assert_eq!(stopping::<&str, _>(Some(at(0)), vec![]), []);
     }
 }
 

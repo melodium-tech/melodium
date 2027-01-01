@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- Giving the masking of revealed values to elements, through `SecretsAccess::masker` (#216).
+
 ## [v0.11.1] (2026-11-06)
 
 - Masking the values secret sources give through `masked_values` from their registration (#154).

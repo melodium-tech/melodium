@@ -191,7 +191,14 @@ impl DistantEngine {
             api_errors.push("API address and token missing".into());
         }
 
-        let response = crate::compose::compose(request).await;
+        // What containers print goes to the API too, where nothing masks it.
+        let masker = self
+            .model
+            .upgrade()
+            .ok_or("Engine is ending")?
+            .secrets_access()
+            .masker();
+        let response = crate::compose::compose(request, masker).await;
 
         if let (Some(run_api_id), Some(api_url), Some(api_token)) =
             (run_api_id.clone(), &api_url, &api_token)
@@ -223,26 +230,31 @@ impl DistantEngine {
                     // Lasts as long as the worker. Once it has ended, its containers should tear
                     // down near-instantly: the time given to Compose guards that teardown.
                     let status = worker.ended().await;
-                    let (result, error) = match status {
-                        Some(Ok(exit)) if exit.success() => {
-                            (api::DistributionResult::Success(None), None)
-                        }
+                    let result = match status {
+                        Some(Ok(exit)) if exit.success() => api::DistributionResult::Success(None),
                         Some(Ok(exit)) => {
                             let code = exit
                                 .code()
                                 .map(|code| code.to_string())
                                 .unwrap_or("undefined".into());
-                            (
-                                api::DistributionResult::Failure(Some(vec![format!(
-                                    "Compose exit code {code}"
-                                )])),
-                                Some(format!("Compose exited with code {code}")),
-                            )
+                            let mut failures = Vec::new();
+                            for container in worker.ended_by_themselves().await {
+                                possible_errors.push(container.summary.clone());
+                                possible_errors.extend(container.last_lines);
+                                failures.push(container.summary);
+                            }
+                            // The code of Compose is the one of the worker, which only tells that
+                            // it was stopped when something else ended.
+                            if possible_errors.is_empty() {
+                                possible_errors.push(format!("Compose exited with code {code}"));
+                            }
+                            failures.push(format!("Compose exit code {code}"));
+                            api::DistributionResult::Failure(Some(failures))
                         }
-                        Some(Err(err)) => (
-                            api::DistributionResult::Failure(Some(vec![err.to_string()])),
-                            Some(err.to_string()),
-                        ),
+                        Some(Err(err)) => {
+                            possible_errors.push(err.to_string());
+                            api::DistributionResult::Failure(Some(vec![err.to_string()]))
+                        }
                         // The container never tore down within the timeout after the job
                         // finished: report the run as ended anyway (rather than leaving the
                         // API waiting forever for a call that will never come), flagging the
@@ -250,10 +262,8 @@ impl DistantEngine {
                         // actual work already completed successfully by this point.
                         None => {
                             let warning = "Compose exit timeout: future has timed out".to_string();
-                            (
-                                api::DistributionResult::Success(Some(vec![warning.clone()])),
-                                Some(warning),
-                            )
+                            possible_errors.push(warning.clone());
+                            api::DistributionResult::Success(Some(vec![warning]))
                         }
                     };
                     if let (Some(run_api_id), Some(api_url), Some(api_token)) =
@@ -269,7 +279,6 @@ impl DistantEngine {
                             .unwrap(),
                         )
                         .await;
-                        possible_errors.extend(error);
                     }
                     possible_errors
                 };
@@ -480,6 +489,8 @@ impl DistantEngine {
 ///
 /// With Compose, `errors` stays open for the whole life of the worker: an error met when it ends is given there,
 /// and api.melodium.tech is told of its end, when there is a token, once it has ended.
+/// When a container ends while the worker is up, Compose stops everything: the error names that container,
+/// with its exit code and its last lines, the values of secrets being masked.
 /// The output of Compose is displayed when the `MELODIUM_COMPOSE_DEBUG` environment variable is `true`.
 ///
 /// It should be noted that the CPU and memory requirements for the Mélodium engine and possible containers are cumulative.

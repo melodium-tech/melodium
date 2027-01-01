@@ -1,7 +1,18 @@
 use cicd/naive::simpleStep
 use cicd/runners::CicdDispatchEngine
+use cicd/runners::CicdRunnerEngine
+use cicd/runners::setupRunner
+use cicd/runners::stopRunner
+use cicd/steps::stepOn
 use process/command::|raw_commands
+use std/data/map::Map
+use std/data/map::|entry
+use std/data/map::|map
 use std/engine/util::startup
+use std/ops/option::|wrap
+use std/secret::|locate
+use work/resources::|container
+use work/resources::|service_container
 
 // A step lasting for 12 seconds, then printing 20,000 lines, a little over 2 MB.
 treatment chatty()
@@ -23,4 +34,40 @@ treatment long()
     startup()
     long: simpleStep[dispatcher=dispatcher](name="long", image="ubuntu:noble", commands=|raw_commands(["sleep 13"]))
     startup.trigger -> long.trigger
+}
+
+// A service container prints its secrets, works for 3 seconds, then breaks while a step runs.
+treatment service()
+  model dispatcher: CicdDispatchEngine(location="compose")
+{
+    startup()
+    serviceRunner[dispatcher=dispatcher](script="echo \"password is $PASSWORD\"; echo \"$KEY\"; sleep 3; echo SERVICE-BROKE >&2; exit 3")
+    startup.trigger -> serviceRunner.trigger
+}
+
+// The service container ends before the worker is started.
+treatment service_at_once()
+  model dispatcher: CicdDispatchEngine(location="compose")
+{
+    startup()
+    serviceRunner[dispatcher=dispatcher](script="echo \"password is $PASSWORD\"; echo \"$KEY\"; echo SERVICE-BROKE >&2; exit 3")
+    startup.trigger -> serviceRunner.trigger
+}
+
+treatment serviceRunner[dispatcher: CicdDispatchEngine](script: string)
+  input trigger: Block<void>
+  model runner: CicdRunnerEngine()
+{
+    setupRunner[dispatcher=dispatcher, runner=runner](name="worker", cpu=500, memory=500, storage=1000,
+        containers=[|container("ci", 500, 500, 1000, _, [], "ubuntu:noble", _)],
+        service_containers=[|service_container("database", 500, 500, 1000, _, [], "ubuntu:noble", _, _,
+            |wrap<Map>(|map([
+                |entry<Option<Secret<string>>>("PASSWORD", |locate<string>("env:MELODIUM_SECRET_COMPOSE_PASSWORD", "password", "value", false)),
+                |entry<Option<Secret<string>>>("KEY", |locate<string>("env:MELODIUM_SECRET_COMPOSE_KEY", "key", "value", false))
+            ])),
+            |wrap<Vec<string>>(["sh", "-c", script]))])
+    step: stepOn[runner=runner](name="step", executor_name=|wrap<string>("ci"), commands=|raw_commands(["sleep 30"]))
+    stopRunner[runner=runner]()
+
+    Self.trigger -> setupRunner.trigger,ready -> step.trigger,finished -> stopRunner.trigger
 }

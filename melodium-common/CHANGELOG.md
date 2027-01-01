@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- Adding `SecretsAccess::masker`, and `RevealedValues::mask`, masking the revealed values in texts that do not go to the log (#216).
+
 ## [v0.11.1] (2026-11-06)
 
 - Adding `SecretSource::masked_values`, values a source masks from its registration, empty by default (#154).

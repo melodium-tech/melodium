@@ -128,6 +128,8 @@ pub trait RevealedValues: Send + Sync {
     fn find(&self, data: &[u8]) -> Option<String>;
     /// Length of the longest value searched, in bytes.
     fn longest(&self) -> usize;
+    /// Gives `text` with the revealed values it contains replaced, as in log messages.
+    fn mask(&self, text: &str) -> String;
 }
 
 /// Search of the values revealed by the engine in data given chunk by chunk,
@@ -354,6 +356,17 @@ impl SecretsAccess {
         }
     }
 
+    /// Gives what masks the values revealed by the engine in a text, as log messages are, for
+    /// texts coming from programs that received them and going elsewhere than to the log.
+    ///
+    /// Values revealed later on are masked too.
+    pub fn masker(&self) -> Arc<dyn Fn(&str) -> String + Send + Sync> {
+        match self.host.upgrade().and_then(|host| host.revealed_values()) {
+            Some(values) => Arc::new(move |text| values.mask(text)),
+            None => Arc::new(str::to_string),
+        }
+    }
+
     /// Registers `source` for the `scheme` of locators, such as `vault` for `vault:<path>`.
     ///
     /// Only possible from the `secret_sources` function of a model, called before any
@@ -504,6 +517,10 @@ mod tests {
                 .map(|(value, _)| value.len())
                 .max()
                 .unwrap_or(0)
+        }
+
+        fn mask(&self, text: &str) -> String {
+            text.to_string()
         }
     }
 

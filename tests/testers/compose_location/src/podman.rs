@@ -9,6 +9,8 @@
 //! What exists is kept as files in the directory given by `FAKE_PODMAN_STATE`:
 //! - `calls`: arguments of each call, one call per line;
 //! - `containers/<name>`: state of a container, `running` or its exit code;
+//! - `finished/<name>`: when it ended;
+//! - `logs/<name>`: output of a service container;
 //! - `ports/<name>`: port given to a container;
 //! - `pids/<name>`: process running a container;
 //! - `networks/<name>`.
@@ -16,12 +18,12 @@
 //! Everything is killed once a file named `stop` is there.
 
 use serde_yaml::Value;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{exit, Child, Command, Stdio};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn state(path: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("FAKE_PODMAN_STATE").unwrap()).join(path)
@@ -81,6 +83,21 @@ pub fn main() -> ! {
                 None => unknown(name),
             }
         },
+        ["logs", "--tail", lines, name] => {
+            let Some(logs) = read_state(&format!("logs/{name}")) else {
+                unknown(name)
+            };
+            let logs: Vec<&str> = logs.lines().collect();
+            for line in &logs[logs.len().saturating_sub(lines.parse().unwrap())..] {
+                // Where the container printed it, most lines being on the standard output.
+                if line.contains("BROKE") {
+                    eprintln!("{line}");
+                } else {
+                    println!("{line}");
+                }
+            }
+            exit(0)
+        }
         ["exec", args @ ..] => exec(args),
         other => {
             eprintln!("Error: the stand-in does not know {other:?}");
@@ -100,6 +117,13 @@ fn inspect(format: &str, name: &str) -> ! {
     };
     match format.replace(' ', "").as_str() {
         "{{.State.Running}}" => println!("{}", container == "running"),
+        "{{json.State}}" => println!(
+            r#"{{"Status":"exited","Running":{},"ExitCode":{},"FinishedAt":"{}"}}"#,
+            container == "running",
+            container.parse().unwrap_or(0),
+            read_state(&format!("finished/{name}"))
+                .unwrap_or_else(|| "0001-01-01T00:00:00Z".to_string())
+        ),
         other => {
             eprintln!("Error: the stand-in does not know the format {other}");
             exit(125)
@@ -160,6 +184,53 @@ fn compose(args: &[&str]) -> ! {
             exit(125)
         }
     }
+}
+
+/// Records that the container `name` ended.
+fn write_end(name: &str, code: i32) {
+    write_state(&format!("finished/{name}"), &now());
+    write_state(&format!("containers/{name}"), &code.to_string());
+}
+
+/// The current time, as executors write it.
+fn now() -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let (days, seconds) = (now.as_secs() / 86_400, now.as_secs() % 86_400);
+    // Days to a date of the Gregorian calendar, years starting in March.
+    let days = days + 719_468;
+    let (era, day) = (days / 146_097, days % 146_097);
+    let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let (day, month) = (
+        day - (153 * month + 2) / 5 + 1,
+        if month < 10 { month + 3 } else { month - 9 },
+    );
+    format!(
+        "{:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:09}Z",
+        year + era * 400 + u64::from(month <= 2),
+        seconds / 3_600,
+        seconds / 60 % 60,
+        seconds % 60,
+        now.subsec_nanos()
+    )
+}
+
+/// Copies what a container prints to its logs and to the output of Compose.
+fn log(name: &str, output: impl Read + Send + 'static) {
+    std::fs::create_dir_all(state("logs")).unwrap();
+    let mut logs = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state(&format!("logs/{name}")))
+        .unwrap();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            let line = format!("{line}\n");
+            let _ = logs.write_all(line.as_bytes());
+            let _ = std::io::stdout().write_all(line.as_bytes());
+        }
+    });
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -274,14 +345,28 @@ fn up(project: &str) -> ! {
                 value.as_str().unwrap_or_default(),
             );
         }
-        let child = command
-            .args(arguments)
-            .stdin(Stdio::null())
-            .spawn()
-            .expect("container not started");
+        command.args(arguments).stdin(Stdio::null());
+        let service = name != worker;
+        if service {
+            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        }
+        let mut child = command.spawn().expect("container not started");
+        if service {
+            log(&name, child.stdout.take().unwrap());
+            log(&name, child.stderr.take().unwrap());
+        }
         write_state(&format!("pids/{name}"), &child.id().to_string());
         write_state(&format!("containers/{name}"), "running");
         running.push((name, child));
+
+        // The worker, which comes last, is not started if a service has already ended.
+        if service {
+            sleep(Duration::from_millis(300));
+            let (_, child) = running.last_mut().unwrap();
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+        }
     }
 
     // Runs until one ends, then stops the others.
@@ -295,7 +380,7 @@ fn up(project: &str) -> ! {
             Some(status) => {
                 // As containers ended by a signal.
                 let code = exit_code_of(status);
-                write_state(&format!("containers/{name}"), &code.to_string());
+                write_end(name, code);
                 if *name == worker {
                     exit_code = code;
                 }
@@ -304,7 +389,8 @@ fn up(project: &str) -> ! {
             }
             None => true,
         });
-        if let Some(since) = stopping {
+        // As podman-compose, which waits for a second first.
+        if let Some(since) = stopping.filter(|since| since.elapsed() > Duration::from_secs(1)) {
             for (_, child) in &mut running {
                 if since.elapsed() > Duration::from_secs(8) {
                     let _ = child.kill();
@@ -316,7 +402,7 @@ fn up(project: &str) -> ! {
         sleep(Duration::from_millis(100));
     }
     for name in idle {
-        write_state(&format!("containers/{name}"), "143");
+        write_end(&name, 143);
     }
     exit(exit_code)
 }
