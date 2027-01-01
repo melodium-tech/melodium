@@ -671,25 +671,40 @@ impl DistributionEngine {
     /// Records that the connection was lost because of `cause`, and logs it, unless it was
     /// expected to end.
     async fn lost(&self, world: Option<&Arc<dyn common::executive::World>>, cause: String) {
-        if self.stop_requested.load(Ordering::SeqCst) {
+        let Some(message) = self.record_lost(cause).await else {
             return;
-        }
-        let label = self.label.read().await.clone();
-        let message = match &label {
-            Some(label) => format!("Connection with `{label}` lost: {cause}"),
-            None => format!("Connection with the distant engine lost: {cause}"),
         };
         if let Some(world) = world {
+            let label = self.label.read().await.clone();
             world
                 .log(
                     Level::Error,
                     label.unwrap_or_else(|| "distribution".to_string()),
-                    message.clone(),
+                    message,
                     None,
                 )
                 .await;
         }
-        self.cut.write().await.get_or_insert(message);
+    }
+
+    /// Records that the connection was lost because of `cause`, and gives the message telling it.
+    ///
+    /// Gives none if the connection was expected to end, or if the reason is already known: a
+    /// distant engine that told why it stops may be killed before it ends the connection.
+    async fn record_lost(&self, cause: String) -> Option<String> {
+        if self.stop_requested.load(Ordering::SeqCst) {
+            return None;
+        }
+        let message = match self.label.read().await.as_ref() {
+            Some(label) => format!("Connection with `{label}` lost: {cause}"),
+            None => format!("Connection with the distant engine lost: {cause}"),
+        };
+        let mut cut = self.cut.write().await;
+        if cut.is_some() {
+            return None;
+        }
+        *cut = Some(message.clone());
+        Some(message)
     }
 
     async fn continuous(&self) {
@@ -1561,3 +1576,41 @@ mod graceful_shutdown_drain_tests {
 }
 
 mel_package!();
+
+#[cfg(all(test, feature = "real"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lost_connection_is_told_once() {
+        smol::block_on(async {
+            let engine = DistributionEngine::new(Weak::new());
+            *engine.label.write().await = Some("worker".to_string());
+            let message = "Connection with `worker` lost: closed without notice".to_string();
+
+            let told = engine
+                .record_lost("closed without notice".to_string())
+                .await;
+            assert_eq!(told, Some(message.clone()));
+            let again = engine.record_lost("not reached".to_string()).await;
+            assert_eq!(again, None);
+            assert_eq!(*engine.cut.read().await, Some(message));
+        });
+    }
+
+    /// The distant engine told why it stops, then was killed before it ended the connection.
+    #[test]
+    fn lost_connection_keeps_the_reason_given_by_the_distant_engine() {
+        smol::block_on(async {
+            let engine = DistributionEngine::new(Weak::new());
+            let reason = "Stopped as the distant engine was interrupted by SIGTERM".to_string();
+            *engine.cut.write().await = Some(reason.clone());
+
+            let told = engine
+                .record_lost("closed without notice".to_string())
+                .await;
+            assert_eq!(told, None);
+            assert_eq!(*engine.cut.read().await, Some(reason));
+        });
+    }
+}
