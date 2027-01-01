@@ -7,6 +7,7 @@
 - The reports and the status of runs (start, reporting request, launched, ended, program details) go through `melodium-api-client`. A refusal of the API is described as before. Requests for which the token is wiped after use (`distant`, secrets) and the usage samples keep their own, since the client keeps its token as a plain string (#193).
 - Breaking: `compose::compose` gives a `compose::Worker` instead of the process of Compose. The output of `compose up` is read until its end, its last lines being kept, whatever `MELODIUM_COMPOSE_DEBUG` is: nobody read it otherwise, and a worker froze once its steps had printed enough. The debug mode no longer spins at the end of this output, which kept the run from ending (#212).
 - `distant` waits for Compose during the whole life of the worker, the 10 seconds it has being for its teardown only, and tells api.melodium.tech of the end of the run then, with its exit code: it was told as a success 10 seconds after the start of the worker (#212).
+- Reading the outputs of commands run in containers until their end: once the process exited, what was still in its pipes could be lost, up to 64 KB (#212).
 
 ## [v0.11.2] (2026-12-18)
 
