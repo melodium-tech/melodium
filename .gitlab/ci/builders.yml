@@ -45,6 +45,8 @@
   extends:
     - .host:debian
     - .cache:cargo
+  # Executables require the glibc of the image they are built on, an older Debian lets them run on more systems.
+  image: rust:1.98-bookworm
   before_script:
     - apt-get update
     - apt-get install -y libasound2-dev
@@ -68,6 +70,7 @@
   extends:
     - .host:debian
     - .cache:cargo
+  image: rust:1.98-bookworm
   before_script:
     - dpkg --add-architecture i386
     - apt-get update
@@ -105,6 +108,7 @@
   extends:
     - .host:debian
     - .cache:cargo
+  image: rust:1.98-bookworm
   tags:
     - saas-linux-medium-arm64
   before_script:

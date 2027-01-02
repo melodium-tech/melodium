@@ -16,7 +16,8 @@ packaging:installers:deb:
     - build:release:x86_64-unknown-linux-gnu
     - build:release:x86_64-unknown-linux-musl
   script:
-    - cargo install cargo-deb
+    # The cached one may be built on a newer Debian, and not start on this image
+    - cargo install cargo-deb --force
     # Debian packages are built using cargo-deb (because cargo-bundle makes desktop entries we don't want)
     - cargo deb --package melodium --no-build --no-strip --target aarch64-unknown-linux-gnu
     - cargo deb --package melodium --no-build --no-strip --target aarch64-unknown-linux-musl
