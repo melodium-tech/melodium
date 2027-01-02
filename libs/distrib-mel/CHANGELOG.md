@@ -1,6 +1,10 @@
 
 # Changelog
 
+## Unreleased
+
+- `start` waits for a distant engine that does not listen yet, up to 30 seconds (`MELODIUM_DIST_CONNECT_TIMEOUT_SECS`): it was tried once, and a worker slow to start made the step fail with `tls handshake eof` or `Connection reset by peer`. An address where nothing ever listens is thus given up after that time, and no longer at once. An engine that answers, to refuse the key or the version, is not asked again (#220).
+
 ## [v0.11.2] (2026-12-18)
 
 - Connecting with the TLS settings of `melodium-distribution`, negotiating the hybrid post-quantum X25519MLKEM768 key exchange with up-to-date engines, and a classical group with older ones (#181).

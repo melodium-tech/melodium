@@ -3,11 +3,13 @@
 //! engine asking with a wrong key is refused, logged with its address and the reason,
 //! and closed, without ending the worker nor delaying the right engine. A `--wait`
 //! timeout with nobody connecting is not a run: the worker exits with an error.
+//! An engine waits for a worker that does not listen yet, for a limited time.
 //! The worker tells where it listens, which connection it accepted, and why it could
 //! not listen, on its output and in its `--logs` file.
 
-use std::io::Write;
-use std::net::TcpStream;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{exit, Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -26,12 +28,17 @@ const WRONG_KEY: &str = "00000000-1111-2222-3333-444444444444";
 const GROUP_ID: &str = "9c4f1d2a-3b5e-4a7c-8d9f-0a1b2c3d4e5f";
 
 fn spawn_dist() -> Child {
+    spawn_dist_with(&[])
+}
+
+fn spawn_dist_with(options: &[&str]) -> Child {
     melodium()
         .env("MELODIUM_GROUP_ID", GROUP_ID)
         .arg("dist")
         .arg("--localhost")
         .arg("--port")
         .arg(DIST_PORT.to_string())
+        .args(options)
         .env("MELODIUM_DIST_RECV_KEY", RECV_KEY)
         .env("MELODIUM_DIST_SEND_KEY", SEND_KEY)
         .stdout(Stdio::piped())
@@ -42,11 +49,15 @@ fn spawn_dist() -> Child {
 
 /// Orchestrator of `process_distributed.mel`, asking the distribution with `remote_key`.
 fn orchestrator(remote_key: &str) -> Command {
+    orchestrator_of(Path::new("process_distributed.mel"), remote_key)
+}
+
+fn orchestrator_of(program: &Path, remote_key: &str) -> Command {
     let mut command = melodium();
     command
         .env("MELODIUM_GROUP_ID", GROUP_ID)
         .arg("run")
-        .arg("process_distributed.mel")
+        .arg(program)
         .arg("--distrib_port")
         .arg(DIST_PORT.to_string())
         .env("MELODIUM_SECRET_DIST_REMOTE_KEY", remote_key)
@@ -78,7 +89,11 @@ fn clear_run_files() {
 }
 
 fn run_the_right_engine() {
-    let mut right_engine = orchestrator(RECV_KEY)
+    run_to_its_reply(orchestrator(RECV_KEY))
+}
+
+fn run_to_its_reply(mut engine: Command) {
+    let mut right_engine = engine
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -255,6 +270,11 @@ fn garbage_then_wrong_key_then_the_right_engine_runs() {
     let output = dist.wait_with_output().expect("worker already reaped");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("refused"), "no refusal logged: {stdout}");
+    assert_eq!(
+        stdout.matches("the key is not the expected one").count(),
+        1,
+        "the wrong key was not asked once: {stdout}"
+    );
     assert!(
         stdout.contains("the key is not the expected one"),
         "wrong key reason not logged: {stdout}"
@@ -289,6 +309,81 @@ fn a_stalled_handshake_does_not_delay_the_right_engine() {
     drop(stalled);
 }
 
+/// Accepts connections on the port of the worker, and closes them once they speak, as Docker
+/// does for the port of a container where nothing listens yet.
+fn close_connections_during(duration: Duration) -> usize {
+    let listener = TcpListener::bind(("127.0.0.1", DIST_PORT)).expect("cannot bind the port");
+    listener.set_nonblocking(true).unwrap();
+    let start = Instant::now();
+    let mut closed = 0;
+    while start.elapsed() < duration {
+        if let Ok((mut stream, _)) = listener.accept() {
+            stream.set_nonblocking(false).unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            closed += 1;
+        }
+        sleep(Duration::from_millis(20));
+    }
+    closed
+}
+
+/// The port of the worker first closes connections, then refuses them, before the worker
+/// listens: the engine waits for it, and runs.
+fn a_worker_listening_late_is_waited_for() {
+    late_worker(orchestrator(RECV_KEY), &[]);
+}
+
+/// Without TLS, a connection closed at once is only noticed when waiting for the answer.
+fn a_worker_listening_late_without_tls_is_waited_for() {
+    let program = std::fs::read_to_string("process_distributed.mel").unwrap();
+    let plain = program.replace("|new_access", "|new_plain_access");
+    assert_ne!(program, plain);
+    let path = tester::temp_path("distribution_refusals", "plain.mel");
+    std::fs::write(&path, plain).unwrap();
+
+    late_worker(orchestrator_of(&path, RECV_KEY), &["--disable-tls"]);
+    let _ = std::fs::remove_file(&path);
+}
+
+fn late_worker(engine: Command, options: &[&str]) {
+    clear_run_files();
+
+    let engine = std::thread::spawn(|| run_to_its_reply(engine));
+    let closed = close_connections_during(Duration::from_secs(4));
+    sleep(Duration::from_secs(1));
+    let mut dist = spawn_dist_with(options);
+
+    let engine = engine.join();
+    if engine.is_err() {
+        let _ = dist.kill();
+    }
+    engine.expect("the right engine failed");
+    wait_dist_end(&mut dist);
+    assert!(closed > 1, "{closed} connections closed");
+}
+
+/// Nothing ever listens: the engine gives up, and tells why.
+fn a_worker_never_listening_is_given_up() {
+    clear_run_files();
+
+    let start = Instant::now();
+    let mut engine = orchestrator(RECV_KEY)
+        .env("MELODIUM_DIST_CONNECT_TIMEOUT_SECS", "2")
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("failed to launch Mélodium executable");
+    let status = wait_with_timeout(&mut engine, EXIT_TIMEOUT);
+    let _ = engine.kill();
+    assert!(status.is_some(), "the engine did not end on its own");
+    assert!(start.elapsed() >= Duration::from_secs(2));
+
+    let failure = std::fs::read_to_string("failure.log").expect("no failure written");
+    assert!(
+        failure.contains("Distant engine not reached within 2 seconds: "),
+        "unexpected failure: {failure}"
+    );
+}
+
 fn main() {
     if std::env::var("CI").is_ok() && cfg!(target_env = "msvc") {
         // On CI for Windows MSVC, for now, we skip tests involving TLS because schannel is not able to register custom certificates.
@@ -311,6 +406,18 @@ fn main() {
         (
             "a_stalled_handshake_does_not_delay_the_right_engine",
             a_stalled_handshake_does_not_delay_the_right_engine,
+        ),
+        (
+            "a_worker_listening_late_is_waited_for",
+            a_worker_listening_late_is_waited_for,
+        ),
+        (
+            "a_worker_listening_late_without_tls_is_waited_for",
+            a_worker_listening_late_without_tls_is_waited_for,
+        ),
+        (
+            "a_worker_never_listening_is_given_up",
+            a_worker_never_listening_is_given_up,
         ),
     ]);
 }

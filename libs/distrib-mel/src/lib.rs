@@ -29,13 +29,16 @@ use melodium_core::*;
 #[cfg(feature = "real")]
 use melodium_distribution::{
     max_batch_chunk_bytes, max_concurrent_messages, AskDistribution, CloseInput, CloseOutput,
-    InputData, Instanciate, InstanciateStatus, LoadAndLaunch, Message, Protocol,
+    ConfirmDistribution, InputData, Instanciate, InstanciateStatus, LoadAndLaunch, Message,
+    Protocol,
 };
 use melodium_macro::{mel_model, mel_package, mel_treatment};
 use melodium_share::{Collection, RawValue, TransmissionValue as WireTransmissionValue};
 #[cfg(feature = "real")]
 use smol::net::{SocketAddr, TcpStream};
 use std::sync::Arc as AsyncArc;
+#[cfg(feature = "real")]
+use std::time::Instant;
 use std::{
     collections::HashMap,
     sync::{Arc, Weak},
@@ -52,6 +55,14 @@ const PROBE_RETRY_ATTEMPTS: u32 = 3;
 /// Delay between probe retry attempts.
 #[cfg(feature = "real")]
 const PROBE_RETRY_DELAY: Duration = Duration::from_secs(2);
+
+/// Time given to a distant engine to listen, in seconds: its container may be running, and its
+/// port open, before it does. Overridable through `MELODIUM_DIST_CONNECT_TIMEOUT_SECS`.
+#[cfg(feature = "real")]
+const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 30;
+/// Delay between attempts to reach a distant engine that does not listen yet.
+#[cfg(feature = "real")]
+const CONNECT_RETRY_DELAY: Duration = Duration::from_millis(500);
 
 /// Capacity of the per-port input/output data channels backing a distributed track.
 ///
@@ -297,20 +308,149 @@ impl DistributionEngine {
         let mut protocol_lock = self.protocol.write().await;
 
         if protocol_lock.is_none() {
-            let mut protocol = None;
-            let mut error_message = None;
+            let (protocol, confirm) = self.reach(access, remote_key).await?;
+            self.encrypted.store(encrypted, Ordering::SeqCst);
 
-            for ipaddr in access.addresses.iter() {
-                let addrs = SocketAddr::new(*ipaddr, access.port);
+            if !confirm.accept {
+                return Err(format!("Cannot distribute, remote engine version is {} with protocol version {}, while local engine version is {} with protocol version {}.", confirm.melodium_version, confirm.distribution_version, env!("CARGO_PKG_VERSION"), melodium_distribution::VERSION));
+            }
+            if confirm.key != self_key {
+                return Err(
+                    "Cannot distribute, remote engine did not provided valid key.".to_string(),
+                );
+            }
+            self.distant_run_id
+                .write()
+                .await
+                .replace(confirm.confirming_run_id);
 
-                // Plain TCP sends everything readable, authentication keys included.
-                if access.disable_tls {
-                    if !ipaddr.is_loopback() && !access.allow_plain_tcp {
-                        error_message = Some(format!(
-                            "plain TCP is refused for {ipaddr}, TLS is required for addresses other than loopback ones"
-                        ));
-                        continue;
+            let treatment = match model.world().collection().get(&(&entrypoint).into()) {
+                Some(Entry::Treatment(treatment)) => Arc::clone(treatment),
+                _ => {
+                    return Err("No treatment found".to_string());
+                }
+            };
+
+            *self.treatment.write().await = Some(treatment);
+
+            let shared_collection =
+                Collection::from_entrypoint(&model.world().collection(), &entrypoint);
+
+            match protocol
+                .send_message(Message::LoadAndLaunch(LoadAndLaunch {
+                    collection: shared_collection,
+                    entrypoint: (&entrypoint).into(),
+                    parameters,
+                }))
+                .await
+            {
+                Ok(_) => match protocol.recv_message().await {
+                    Ok(Message::LaunchStatus(status)) => match status {
+                        melodium_distribution::LaunchStatus::Ok => {
+                            *protocol_lock = Some(AsyncArc::new(protocol));
+                            Ok(())
+                        }
+                        melodium_distribution::LaunchStatus::Failure(err) => {
+                            return Err(err.to_string());
+                        }
+                        _ => {
+                            return Err("Unexpected response message".to_string());
+                        }
+                    },
+                    Ok(_) => {
+                        return Err("Unexpected response message".to_string());
                     }
+                    Err(err) => {
+                        return Err(err.to_string());
+                    }
+                },
+                Err(err) => {
+                    return Err(err.to_string());
+                }
+            }
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Connects to the distant engine and asks it for distribution, trying again as long as it
+    /// does not listen yet, within the connection timeout.
+    async fn reach(
+        &self,
+        access: &Access,
+        key: Uuid,
+    ) -> Result<(Protocol<NetworkStream>, ConfirmDistribution), String> {
+        let model = self.model.upgrade().unwrap();
+        let timeout = connect_timeout();
+        let start = Instant::now();
+        let mut waiting = false;
+
+        loop {
+            let unreached = match self.connect(access, !waiting).await {
+                Ok(protocol) => match ask(&protocol, key).await {
+                    Ok(confirm) => return Ok((protocol, confirm)),
+                    // With TLS, an engine has answered the handshake already.
+                    Err(unreached) => Unreached {
+                        not_listening: unreached.not_listening && access.disable_tls,
+                        ..unreached
+                    },
+                },
+                Err(unreached) => unreached,
+            };
+
+            if !unreached.not_listening {
+                return Err(unreached.message);
+            }
+            if start.elapsed() >= timeout {
+                return Err(format!(
+                    "Distant engine not reached within {} seconds: {}",
+                    timeout.as_secs(),
+                    unreached.message
+                ));
+            }
+            if !waiting {
+                waiting = true;
+                model
+                    .world()
+                    .log(
+                        Level::Info,
+                        "distrib".to_string(),
+                        format!(
+                            "Distant engine not listening yet ({}), trying again for up to {} seconds",
+                            unreached.message,
+                            timeout.as_secs()
+                        ),
+                        None,
+                    )
+                    .await;
+            }
+            smol::Timer::after(CONNECT_RETRY_DELAY).await;
+        }
+    }
+
+    /// Connects to the first address of `access` that answers. `warn` tells if a connection
+    /// without TLS is logged.
+    async fn connect(
+        &self,
+        access: &Access,
+        warn: bool,
+    ) -> Result<Protocol<NetworkStream>, Unreached> {
+        let model = self.model.upgrade().unwrap();
+        let mut message = None;
+        let mut not_listening = false;
+
+        for ipaddr in access.addresses.iter() {
+            let addrs = SocketAddr::new(*ipaddr, access.port);
+
+            // Plain TCP sends everything readable, authentication keys included.
+            if access.disable_tls {
+                if !ipaddr.is_loopback() && !access.allow_plain_tcp {
+                    message = Some(format!(
+                        "plain TCP is refused for {ipaddr}, TLS is required for addresses other than loopback ones"
+                    ));
+                    continue;
+                }
+                if warn {
                     model
                         .world()
                         .log(
@@ -321,123 +461,28 @@ impl DistributionEngine {
                         )
                         .await;
                 }
-
-                match TcpStream::connect(&addrs).await {
-                    Ok(stream) => {
-                        if access.disable_tls {
-                            protocol = Some(Protocol::new(NetworkStream::TcpStream(stream)));
-                            break;
-                        } else {
-                            match tls_stream(*ipaddr, stream).await {
-                                Ok(prot) => {
-                                    protocol = Some(prot);
-                                    break;
-                                }
-                                Err(err) => {
-                                    error_message = Some(format!("{err}"));
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        error_message = Some(format!("{err}"));
-                        continue;
-                    }
-                };
             }
 
-            if let Some(protocol) = protocol {
-                self.encrypted.store(encrypted, Ordering::SeqCst);
-                match protocol
-                    .send_message(Message::AskDistribution(AskDistribution {
-                        melodium_version: Version::parse(env!("CARGO_PKG_VERSION")).unwrap(),
-                        distribution_version: melodium_distribution::VERSION.clone(),
-                        key: remote_key,
-                        asking_run_id: *melodium_engine::execution_run_id(),
-                        group_id: *melodium_engine::execution_group_id(),
-                    }))
-                    .await
-                {
-                    Ok(_) => {
-                        match protocol.recv_message().await {
-                            Ok(Message::ConfirmDistribution(confirm)) => {
-                                if !confirm.accept {
-                                    return Err(format!("Cannot distribute, remote engine version is {} with protocol version {}, while local engine version is {} with protocol version {}.", confirm.melodium_version, confirm.distribution_version, env!("CARGO_PKG_VERSION"), melodium_distribution::VERSION));
-                                }
-                                if confirm.key != self_key {
-                                    return Err("Cannot distribute, remote engine did not provided valid key.".to_string());
-                                }
-                                self.distant_run_id
-                                    .write()
-                                    .await
-                                    .replace(confirm.confirming_run_id);
-                            }
-                            Ok(_) => {
-                                return Err("Unexpected response message".to_string());
-                            }
-                            Err(err) => {
-                                return Err(err.to_string());
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        return Err(err.to_string());
-                    }
+            let connection = match TcpStream::connect(&addrs).await {
+                Ok(stream) if access.disable_tls => {
+                    Ok(Protocol::new(NetworkStream::TcpStream(stream)))
                 }
-
-                let treatment = match model.world().collection().get(&(&entrypoint).into()) {
-                    Some(Entry::Treatment(treatment)) => Arc::clone(treatment),
-                    _ => {
-                        return Err("No treatment found".to_string());
-                    }
-                };
-
-                *self.treatment.write().await = Some(treatment);
-
-                let shared_collection =
-                    Collection::from_entrypoint(&model.world().collection(), &entrypoint);
-
-                match protocol
-                    .send_message(Message::LoadAndLaunch(LoadAndLaunch {
-                        collection: shared_collection,
-                        entrypoint: (&entrypoint).into(),
-                        parameters,
-                    }))
-                    .await
-                {
-                    Ok(_) => match protocol.recv_message().await {
-                        Ok(Message::LaunchStatus(status)) => match status {
-                            melodium_distribution::LaunchStatus::Ok => {
-                                *protocol_lock = Some(AsyncArc::new(protocol));
-                                Ok(())
-                            }
-                            melodium_distribution::LaunchStatus::Failure(err) => {
-                                return Err(err.to_string());
-                            }
-                            _ => {
-                                return Err("Unexpected response message".to_string());
-                            }
-                        },
-                        Ok(_) => {
-                            return Err("Unexpected response message".to_string());
-                        }
-                        Err(err) => {
-                            return Err(err.to_string());
-                        }
-                    },
-                    Err(err) => {
-                        return Err(err.to_string());
-                    }
+                Ok(stream) => tls_stream(*ipaddr, stream).await,
+                Err(err) => Err(err),
+            };
+            match connection {
+                Ok(protocol) => return Ok(protocol),
+                Err(err) => {
+                    not_listening |= is_not_listening(&err);
+                    message = Some(err.to_string());
                 }
-            } else if let Some(err) = error_message {
-                Err(err)
-            } else {
-                Err("No IP address provided".to_string())
             }
-        } else {
-            Ok(())
         }
+
+        Err(Unreached {
+            message: message.unwrap_or_else(|| "No IP address provided".to_string()),
+            not_listening,
+        })
     }
 
     pub async fn stop(&self) {
@@ -980,6 +1025,8 @@ impl DistributionEngine {
 /// fail, `reference` ones send only their locator, resolved by the remote engine with
 /// its own sources, and `value` ones send their value, over TLS only.
 ///
+/// A remote engine that does not listen yet is waited for, up to 30 seconds.
+///
 /// On a successful start the treatment sends a unit token on `ready`.
 /// If the engine cannot be started it emits a signal on `failed` followed by
 /// an error message on `error` and triggers a fuse of the distributor so that
@@ -1307,6 +1354,68 @@ async fn log_secret_refusal(
             Some(track_id),
         )
         .await;
+}
+
+#[cfg(feature = "real")]
+fn connect_timeout() -> Duration {
+    Duration::from_secs(
+        std::env::var("MELODIUM_DIST_CONNECT_TIMEOUT_SECS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(DEFAULT_CONNECT_TIMEOUT_SECS),
+    )
+}
+
+/// Why a distant engine was not reached.
+#[cfg(feature = "real")]
+struct Unreached {
+    message: String,
+    /// Nothing listens, for now at least.
+    not_listening: bool,
+}
+
+/// Tells if `error` is what a port gives when nothing listens behind it: refused, or accepted
+/// then closed at once by what forwards it, as Docker does.
+#[cfg(feature = "real")]
+fn is_not_listening(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::ConnectionRefused
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::BrokenPipe
+            | ErrorKind::UnexpectedEof
+    )
+}
+
+/// Asks the distant engine for distribution, and gives its answer.
+#[cfg(feature = "real")]
+async fn ask(
+    protocol: &Protocol<NetworkStream>,
+    key: Uuid,
+) -> Result<ConfirmDistribution, Unreached> {
+    let unreached = |err: melodium_distribution::Error| Unreached {
+        not_listening: matches!(&err, melodium_distribution::Error::Io(err) if is_not_listening(err)),
+        message: err.to_string(),
+    };
+    protocol
+        .send_message(Message::AskDistribution(AskDistribution {
+            melodium_version: Version::parse(env!("CARGO_PKG_VERSION")).unwrap(),
+            distribution_version: melodium_distribution::VERSION.clone(),
+            key,
+            asking_run_id: *melodium_engine::execution_run_id(),
+            group_id: *melodium_engine::execution_group_id(),
+        }))
+        .await
+        .map_err(unreached)?;
+    match protocol.recv_message().await.map_err(unreached)? {
+        Message::ConfirmDistribution(confirm) => Ok(confirm),
+        _ => Err(Unreached {
+            message: "Unexpected response message".to_string(),
+            not_listening: false,
+        }),
+    }
 }
 
 #[cfg(feature = "real")]
